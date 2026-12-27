@@ -695,16 +695,14 @@
         <h3>Activity
           <select id="actHours" aria-label="Activity time span"><option value="0.5">30 min</option><option value="1">1 h</option>
             <option value="2">2 h</option><option value="3">3 h</option><option value="6" selected>6 h</option>
-            <option value="12">12 h</option><option value="24">24 h</option>
-            <option value="d31">1 month</option><option value="d92">3 months</option><option value="d183">6 months</option>
-            <option value="d274">9 months</option><option value="d365">12 months</option><option value="d730">24 months</option></select></h3>
+            <option value="12">12 h</option><option value="24">24 h</option></select></h3>
         <div class="plot act" id="actPlot"><canvas id="actChart" aria-label="When the telescope was slewing, settling, tracking or still"></canvas><div class="tip"></div></div>
         <div class="row actleg" id="actLeg"></div>
         <p class="hint" id="actNote"><i>At the scope</i> is someone handling the telescope (turning the polar-alignment
           knobs, focusing, plugging cables): three or more knocks or hand nudges within two minutes, until a minute passes
           quietly; the slews and settling in that time count towards it. Tracking is worked out from the altitude drifting at a sidereal-like rate while the telescope is
           still, so near the meridian (where the altitude hardly changes) a tracking mount can show as still. A dashed line
-          (a ◆ on a nightly bar) marks a meridian flip: a slew that ends back at the same altitude (and azimuth, once the
+          marks a meridian flip: a slew that ends back at the same altitude (and azimuth, once the
           compass is aligned) with the tube turned upside down about its own axis, as a German equatorial mount does
           when it changes pier side. On the Guiding lane, a white tick and bar is a PHD2 dither and how long it took to settle.</p>
       </div>
