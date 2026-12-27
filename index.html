@@ -36,6 +36,11 @@
     if (url.port === "5002") {
       if (post) return json({ ok: false, error: NOPE }, 409);
       if (url.pathname === "/wifi") return json(d.wifi);
+      if (url.pathname === "/wifi/state") return json({ ok: true, installed: true, mode: "client", why: null, clients: 0,
+        hotspot_ssid: "SQM-Setup-3F2A", hotspot_ip: "10.42.0.1", network: (d.wifi && d.wifi.ssid) || "Home-WiFi", saved: ["Home-WiFi"], busy: null, last_join: null });
+      if (url.pathname === "/wifi/networks") return json({ ok: true, installed: true, age_s: 3, networks: [
+        { ssid: (d.wifi && d.wifi.ssid) || "Home-WiFi", signal: 72, security: "WPA2" }, { ssid: "Observatory-AP", signal: 41, security: "WPA2" },
+        { ssid: "Neighbour 5G", signal: 22, security: "WPA2 WPA3" }] });
       return json({ ...d.status, uptime_s: d.status.uptime_s + Math.round((_D.now() - t0) / 1000) });
     }
     if (url.origin !== location.origin) return json({ ok: false, error: NOPE }, 503);
@@ -154,6 +159,7 @@
   .msec + .msec { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
   .msec h4 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
   .msec label { display: grid; gap: 4px; font-size: 13px; }
+  .msec [hidden] { display: none !important; }
   .msec label.chk { display: flex; gap: 6px; align-items: center; }
   .msec form { display: grid; gap: 8px; } .msec form button { justify-self: start; }
   .msec .hint { color: var(--dim); font-size: 12px; margin: 6px 0 0; }
@@ -369,6 +375,22 @@
       </svg></button>
     <div id="menuPanel" class="sysmenu menupanel" hidden>
       <h3>Settings</h3>
+      <section class="msec" id="wifiSec" hidden>
+        <h4>Wi-Fi network</h4>
+        <p class="hint" id="wifiState" style="margin-top:0">–</p>
+        <form id="fWifi">
+          <label>Join another network <select name="pick" id="wifiNets"><option value="">Looking…</option></select></label>
+          <label id="wifiOtherL" hidden>Network name <input name="other" autocomplete="off" spellcheck="false" maxlength="32"></label>
+          <label>Password <input name="password" type="password" autocomplete="new-password" maxlength="63" placeholder="blank if none"></label>
+          <button class="primary">Join</button>
+        </form>
+        <p class="hint">If the meter can't join, it goes back to the network it's on now. If it does join, open the meter
+          from a device on that network: <b><span class="hostname">this board's name</span>.local:5001</b>.</p>
+        <button id="wifiHot" type="button">Start the meter's own network now</button>
+        <p class="hint" id="wifiHotHint">For a site with no Wi-Fi (field mode). It also starts by itself 2 minutes after the meter
+          finds its saved Wi-Fi out of reach, and stays up while anything is connected to it.</p>
+        <div id="wifiMsg"></div>
+      </section>
       <section class="msec">
         <h4>Smoothing</h4>
         <label>Temperature, humidity and pressure
@@ -2262,8 +2284,9 @@ async function refresh() {
 const CTL = `${location.protocol}//${location.hostname}:5002`;
 const UNIT_NAME = { "alpaca-discovery": "Alpaca discovery", "sqm-homekit": "Apple Home bridge", "sqm-bluetooth": "Bluetooth" };
 let ctlUp = null, ctlBusy = false;
-async function ctl(path, post) {
-  const r = await fetch(CTL + path, post ? { method: "POST", headers: { "X-SQM-Action": "1" } } : { cache: "no-store" });
+async function ctl(path, post, body) {
+  const r = await fetch(CTL + path, post ? { method: "POST", headers: { "X-SQM-Action": "1", "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined } : { cache: "no-store" });
   const j = await r.json();
   if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
@@ -2348,6 +2371,67 @@ $("sysBtn").onclick = e => {
 };
 document.addEventListener("click", e => { if (!e.target.closest(".sys")) { $("sysMenu").hidden = true; $("sysBtn").setAttribute("aria-expanded", "false"); } });
 
+// ---------------------------------------------------------------- Wi-Fi network (☰ menu; board helper sqm-wifi-setup)
+let wifiNets = [], wifiPoll = null;
+function wifiMsg(t, err) { const m = $("wifiMsg"); m.textContent = t; m.className = err ? "err" : "ok"; }
+async function loadWifiMenu(withNets) {
+  let st;
+  try { st = await ctl("/wifi/state"); } catch (e) { $("wifiSec").hidden = true; return; }
+  if (!st.installed) { $("wifiSec").hidden = true; return; }
+  $("wifiSec").hidden = false;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const own = st.mode === "hotspot";
+  $("wifiState").innerHTML = st.running === false ? `<span style="color:var(--bad)">Wi-Fi helper not answering</span>`
+    : own ? `On <b>its own network, ${esc(st.hotspot_ssid)}</b> (field mode${st.why === "asked" ? ", started from here" : ", no saved Wi-Fi in reach"}): ` +
+            `${st.clients} device${st.clients === 1 ? "" : "s"} connected. The meter's page is at <b>http://${esc(st.hotspot_ip)}:5001</b>.`
+    : st.busy ? `${esc(st.busy)}…`
+    : st.network ? `On <b>${esc(st.network)}</b>.` : "Not on a network.";
+  const lj = st.last_join;
+  if (lj && Date.now() / 1000 - lj.t < 600) wifiMsg(lj.ok ? `Joined ${lj.ssid}.` : lj.error, !lj.ok);
+  $("wifiHot").textContent = own ? "Stop it and rejoin the saved Wi-Fi" : "Start the meter's own network now";
+  $("wifiHotHint").hidden = own;
+  clearTimeout(wifiPoll);
+  if ((st.busy || own) && !$("menuPanel").hidden) wifiPoll = setTimeout(() => loadWifiMenu(false), 4000);
+  if (!withNets) return;
+  try {
+    const n = await ctl("/wifi/networks");
+    wifiNets = n.networks || [];
+    const bars = s => "▂▄▆█".slice(0, Math.max(1, Math.min(4, Math.floor((s + 24) / 25))));
+    $("wifiNets").innerHTML = wifiNets.map((x, i) => `<option value="${i}"${x.ssid === st.network ? " disabled" : ""}>` +
+      `${esc(x.ssid)}${x.security ? " 🔒" : ""} ${bars(x.signal)}${x.ssid === st.network ? " (on it now)" : ""}</option>`).join("") +
+      `<option value="other">Other network (type its name)</option>`;
+    const first = wifiNets.findIndex(x => x.ssid !== st.network);
+    $("wifiNets").value = first >= 0 ? String(first) : "other";
+    $("wifiOtherL").hidden = $("wifiNets").value !== "other";
+  } catch (e) { $("wifiNets").innerHTML = `<option value="other">Other network (type its name)</option>`; $("wifiOtherL").hidden = false; }
+}
+for (const el of document.querySelectorAll(".hostname"))
+  el.textContent = location.hostname.endsWith(".local") ? location.hostname.slice(0, -6) : "the board's name";
+$("wifiNets").onchange = () => { $("wifiOtherL").hidden = $("wifiNets").value !== "other"; };
+$("fWifi").onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target.elements, pick = f.pick.value;
+  const ssid = pick === "other" ? f.other.value.trim() : (wifiNets[+pick] || {}).ssid;
+  if (!ssid) return wifiMsg("Pick or type a network.", true);
+  try {
+    await ctl("/wifi/join", true, { ssid, password: f.password.value });
+    f.password.value = "";
+    wifiMsg(`Joining ${ssid}… If it works, this page stops answering here: open the meter from a device on ${ssid}. ` +
+            "If it doesn't, the meter comes back on this network in a minute or two and says why here.");
+    setTimeout(() => loadWifiMenu(false), 5000);
+  } catch (e) { wifiMsg(e.message, true); }
+};
+$("wifiHot").onclick = () => {
+  const own = $("wifiHot").textContent.startsWith("Stop");
+  arm($("wifiHot"), $("wifiHot").textContent, own ? "Click again: the meter rejoins its saved Wi-Fi" : "Click again: this connection drops", async () => {
+    try {
+      const r = await ctl(own ? "/wifi/hotspot/stop" : "/wifi/hotspot", true);
+      wifiMsg(own ? "Rejoining the saved Wi-Fi. Open the meter from that network in a minute."
+                  : `Starting ${r.hotspot_ssid || "the meter's own network"}. Join it (the password is on the meter's label) and open http://${r.hotspot_ip || "10.42.0.1"}:5001.`);
+    } catch (e) { wifiMsg(e.message, true); }
+  });
+};
+
 // ---------------------------------------------------------------- settings menu (the ☰ by the title)
 function menuOpen(open) {
   const m = $("menuPanel");
@@ -2356,7 +2440,8 @@ function menuOpen(open) {
     const narrow = window.innerWidth < 640, r = $("menuBtn").getBoundingClientRect();
     Object.assign(m.style, narrow ? { position: "fixed", left: "16px", right: "16px", width: "auto", top: `${r.bottom + 6}px` }
                                   : { position: "", left: "", right: "", width: "", top: "" });
-    $("ioSetupMsg").textContent = ""; $("smoothMsg").textContent = "";
+    $("ioSetupMsg").textContent = ""; $("smoothMsg").textContent = ""; $("wifiMsg").textContent = "";
+    loadWifiMenu(true);
   }
 }
 $("menuBtn").onclick = e => { e.stopPropagation(); menuOpen($("menuPanel").hidden); };
@@ -2430,6 +2515,14 @@ async function loadWifi() {
   let w;
   try { w = await ctl("/wifi"); } catch (e) { el.hidden = true; return; }
   el.hidden = false;
+  let st = null;
+  try { st = await ctl("/wifi/state"); } catch (e) {}
+  if (st && st.mode === "hotspot") {
+    el.className = "wifi good"; $("wifiTxt").textContent = `own network · ${st.clients}`;
+    el.querySelectorAll("rect").forEach(r => r.classList.add("on"));
+    el.title = `Field mode: the meter's own network ${st.hotspot_ssid}, ${st.clients} device${st.clients === 1 ? "" : "s"} connected`;
+    el.setAttribute("aria-label", el.title); return;
+  }
   if (!w.connected) {
     el.className = "wifi poor"; $("wifiTxt").textContent = "no Wi-Fi";
     el.querySelectorAll("rect").forEach(r => r.classList.remove("on")); el.title = "Wi-Fi not connected"; return;
