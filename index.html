@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SQM meter demo</title>
-<meta name="claude:search" content="A working copy of a DIY sky quality meter's web page, filled with two years of simulated readings. It shows live sky brightness, Bortle class, temperature, humidity, pressure, nearby weather, seeing and air quality, an infrared cloud sensor, telescope motion (a 3D view of the mount and where it points, slews, settle times and bumps from an accelerometer), GPS with sidereal time, history charts, nightly trends with Moon and twilight, and calibration controls, in dark, light or red night mode. Similar to a Unihedron SQM dashboard.">
+<meta name="claude:search" content="A working copy of a DIY sky quality meter's web page, filled with two years of simulated readings. It shows live sky brightness, Bortle class, temperature, humidity, pressure, nearby weather, seeing and air quality, an infrared cloud sensor, a dew heater and rain sensor, telescope motion (a 3D view of the mount and where it points, slews, settle times and bumps from an accelerometer), GPS with sidereal time, history charts, nightly trends with Moon and twilight, and calibration controls, in dark, light or red night mode. Similar to a Unihedron SQM dashboard.">
 <script>
 // Demo mode: answers the page's API calls from recorded simulator data; nothing reaches a board.
 {
@@ -65,6 +65,7 @@
       return json({ ...c, motion: m, temp_unit: unit, mode, ui });
     }
     if (p === "/api/motion") return json(adj(frame(d).motion));
+    if (p === "/api/io") return json(frame(d).io);
     if (p === "/api/history") {
       const h = q.get("hours"), keys = Object.keys(d.history).map(Number);
       const k = keys.reduce((a, b) => Math.abs(b - h) < Math.abs(a - h) ? b : a);
@@ -451,6 +452,45 @@
         <div id="cloudMsg"></div>
       </details>
     </div>
+    <div class="card addon" id="ioCard" hidden>
+      <h2>Dew heater &amp; rain <span id="ioTag" class="tag">–</span></h2>
+      <div class="big"><span id="heatPct">–</span><span class="unit">%</span></div>
+      <p class="sub" id="heatSub">dew heater power (D6)</p>
+      <dl class="kv">
+        <dt>Heater mode</dt><dd id="heatMode">–</dd>
+        <dt title="Air temperature minus the dew point, from the Modulino Thermo: dew forms as it nears zero">Above the dew point</dt><dd id="heatMargin">–</dd>
+        <dt title="The heater runs in 10-second cycles: on for its share of each cycle">Output now</dt><dd id="heatNow">–</dd>
+        <dt>Rain sensor (D7)</dt><dd id="rainNow">–</dd>
+        <dt>Reading age</dt><dd id="ioAge">–</dd>
+      </dl>
+      <details><summary>Heater settings</summary>
+        <form id="fHeat" class="row">
+          <label>Mode <select name="mode"><option value="off">Off</option><option value="auto">Auto (from the dew point)</option><option value="on">On (fixed power)</option></select></label>
+          <label class="hauto">Start within <input name="start_c" type="number" step="0.1" min="0.1" style="width:5em"> <span class="tu">°F</span> of the dew point</label>
+          <label class="hauto">full power within <input name="full_c" type="number" step="0.1" min="0" style="width:5em"> <span class="tu">°F</span></label>
+          <label class="hauto">Power from <input name="min_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
+          <label class="hauto">to <input name="max_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
+          <label class="hon">Power <input name="on_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
+          <button class="primary">Save</button>
+        </form>
+        <p class="hint">Auto heats the window as the air nears the dew point: off until it's within the start
+          margin, rising to full power at the full-power margin, and full power whenever the humidity reaches 97 %.
+          It needs the Modulino Thermo for the dew point, and 12 V on the barrel jack (the v3.2 board's J15; on
+          USB power alone the heater has no supply). The sketch switches it off by itself if the app stops.</p>
+        <div id="heatMsg"></div>
+      </details>
+      <details><summary>Rain sensor</summary>
+        <form id="fRain" class="row">
+          <label class="chk"><input type="checkbox" name="enabled"> A rain sensor is connected (J16 / D7)</label>
+          <label class="chk"><input type="checkbox" name="invert"> Its output is low when dry (invert)</label>
+          <button class="primary">Save</button>
+        </form>
+        <p class="hint">For an open-collector sensor such as the Hydreon RG-9 in its "it's raining" mode, or any
+          switch that closes when wet (between J16 pins 3 and 2). Shown to ASCOM as RainRate: 0 dry, 1 mm/h raining.
+          Rain alerts are set up under Alerts.</p>
+        <div id="rainMsg"></div>
+      </details>
+    </div>
     <div class="card addon" id="scopeCard" hidden>
       <h2>Telescope motion <span id="scopeTag" class="tag">–</span></h2>
       <div class="scgrid">
@@ -811,6 +851,8 @@
       <label class="chk"><input type="checkbox" name="enabled"> Send an alert when tonight is forecast clear</label>
       <label class="chk" id="alSensorRow" hidden><input type="checkbox" name="sensor"> Also send one when the cloud sensor sees the
         sky clear after cloud, or cloud over after clear, during astronomical darkness (after 20 min either way, at most one per half hour)</label>
+      <label class="chk" id="alRainRow" hidden><input type="checkbox" name="rain"> Also send one when the rain sensor detects rain
+        (at most one per half hour)</label>
       <div class="row alrule">
         <label>Cloud cover at most <input name="max_cloud" type="number" min="0" max="100" step="1" style="width:5em"> %</label>
         <label>for at least <input name="min_hours" type="number" min="0.5" max="12" step="0.5" style="width:5em"> h of astronomical darkness</label>
@@ -841,6 +883,7 @@
           <label>Clear-sky forecast <select name="po_priority"><option value="-2">Lowest (no notification)</option><option value="-1">Quiet (no sound)</option><option value="0">Normal</option><option value="1">High (bypasses quiet hours)</option><option value="2">Emergency (repeats until acknowledged)</option></select></label>
           <label class="alsens">Cloud sensor: sky clearing <select name="pri_clearing"><option value="-2">Lowest (no notification)</option><option value="-1">Quiet (no sound)</option><option value="0">Normal</option><option value="1">High (bypasses quiet hours)</option><option value="2">Emergency (repeats until acknowledged)</option></select></label>
           <label class="alsens">Cloud sensor: clouds coming in <select name="pri_clouding"><option value="-2">Lowest (no notification)</option><option value="-1">Quiet (no sound)</option><option value="0">Normal</option><option value="1">High (bypasses quiet hours)</option><option value="2">Emergency (repeats until acknowledged)</option></select></label>
+          <label class="alrain">Rain detected <select name="pri_rain"><option value="-2">Lowest (no notification)</option><option value="-1">Quiet (no sound)</option><option value="0">Normal</option><option value="1">High (bypasses quiet hours)</option><option value="2">Emergency (repeats until acknowledged)</option></select></label>
         </div>
         <div class="row alemerg" hidden>
           <label>Emergency: repeat every <input name="po_retry_min" type="number" min="0.5" max="180" step="0.5" style="width:5em"> min</label>
@@ -1082,7 +1125,7 @@ const SHORT = { tsl: "light", env: "temp/RH", baro: "pressure", mlx: "cloud", im
 function renderHw(h) {
   const el = $("hwList");
   if (!h || !h.known) { el.textContent = "waiting for the sketch"; el.title = "The sketch reports what it found once a minute"; return; }
-  const p = h.parts || {}, found = Object.entries(p).filter(([, v]) => v && v !== "none");
+  const p = h.parts || {}, found = Object.entries(p).filter(([k, v]) => v && v !== "none" && k !== "io");
   el.textContent = found.map(([, v]) => v.split(" ")[0] + (v.includes(" mag ") ? "+compass" : "")).join(", ") || "none";
   el.title = Object.entries(p).map(([k, v]) => `${SHORT[k] || k}: ${v}`).join("\n");
 }
@@ -1151,6 +1194,65 @@ $("fCloud").onsubmit = async ev => {
 $("cloudDef").onclick = async () => {
   try { await api("/api/settings/cloud", { defaults: true }); cloudFilled = false; $("cloudMsg").textContent = "Back to the defaults."; $("cloudMsg").className = "ok"; refresh(); }
   catch (e) { $("cloudMsg").textContent = e.message; $("cloudMsg").className = "err"; }
+};
+
+let heatFilled = false, heatUnit = null, rainFilled = false;
+function renderIo(v, e) {
+  v = v || {};
+  $("ioCard").hidden = !v.supported;
+  const rain = (v.rain || {}), h = (v.heater || {});
+  $("alRainRow").hidden = !v.supported || !rain.enabled;
+  if (typeof alPriShow === "function") alPriShow();
+  if (!v.supported) return;
+  const modeWord = { off: "off", auto: "auto", on: "on" };
+  $("heatPct").textContent = v.fresh && h.pct != null ? h.pct : "–";
+  const m = e && e.ok && !e.stale ? e.dew_margin_c : null;
+  const why = { off: "switched off", on: "fixed power", no_data: "waiting for a dew point (needs the Modulino Thermo)",
+    humid: `humidity ${e && e.rh != null ? e.rh.toFixed(0) : "–"} %: full power`,
+    dry: "dry: no heat needed", near: m == null ? "near the dew point" : `${dT(m).toFixed(1)} ${TU()} above the dew point` }[h.why] || "";
+  $("heatSub").textContent = h.error ? `dew heater: ${h.error}` : `dew heater power (D6) · ${why}`;
+  $("heatMode").textContent = h.mode === "on" ? `on, fixed ${h.on_pct} %` : h.mode === "auto"
+    ? `auto: from ${dT(h.start_c).toFixed(1)} ${TU()} above the dew point, full power at ${dT(h.full_c).toFixed(1)} ${TU()}` : "off";
+  $("heatMargin").textContent = m == null ? "– (needs the Modulino Thermo)" : `${dT(m).toFixed(1)} ${TU()}` + (e.dew_risk ? " · dew likely" : "");
+  $("heatNow").textContent = !v.fresh ? "–" : h.pct > 0 ? (h.on ? "heating" : "between pulses") : "off";
+  $("rainNow").textContent = !rain.enabled ? "not set up" : rain.raining == null ? "–" :
+    (rain.raining ? "raining" : "dry") + (rain.since ? ` since ${fmtClock(rain.since)}` : "");
+  $("ioAge").textContent = v.age_s == null ? "–" : age(v.age_s);
+  const wet = rain.enabled && rain.raining, heating = v.fresh && h.pct > 0;
+  $("ioTag").textContent = !v.fresh ? "no recent reading" : wet ? "raining" : heating ? `heating ${h.pct} %` : modeWord[h.mode] === "off" ? "heater off" : "dry";
+  $("ioTag").className = "tag " + (!v.fresh || wet || h.error ? "warn" : "good");
+  const f = $("fHeat").elements;
+  if ((!heatFilled || heatUnit !== UNIT) && !$("fHeat").contains(document.activeElement)) {
+    f.mode.value = h.mode || "off";
+    f.start_c.value = +dT(h.start_c).toFixed(1); f.full_c.value = +dT(h.full_c).toFixed(1);
+    for (const k of ["min_pct", "max_pct", "on_pct"]) f[k].value = h[k];
+    heatFilled = true; heatUnit = UNIT; heatModeShow();
+  }
+  const g = $("fRain").elements;
+  if (!rainFilled && !$("fRain").contains(document.activeElement)) { g.enabled.checked = !!rain.enabled; g.invert.checked = !!rain.invert; rainFilled = true; }
+}
+function heatModeShow() {
+  const mode = $("fHeat").elements.mode.value;
+  for (const el of document.querySelectorAll("#fHeat .hauto")) el.hidden = mode !== "auto";
+  for (const el of document.querySelectorAll("#fHeat .hon")) el.hidden = mode !== "on";
+}
+$("fHeat").elements.mode.addEventListener("change", heatModeShow);
+$("fHeat").onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target.elements, back = v => UNIT === "C" ? +v : +v * 5 / 9;
+  try {
+    await api("/api/settings/heater", { mode: f.mode.value, start_c: back(f.start_c.value), full_c: back(f.full_c.value),
+      min_pct: +f.min_pct.value, max_pct: +f.max_pct.value, on_pct: +f.on_pct.value });
+    $("heatMsg").textContent = "Saved."; $("heatMsg").className = "ok"; heatFilled = false; refresh();
+  } catch (e) { $("heatMsg").textContent = e.message; $("heatMsg").className = "err"; }
+};
+$("fRain").onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target.elements;
+  try {
+    await api("/api/settings/rain", { enabled: f.enabled.checked, invert: f.invert.checked });
+    $("rainMsg").textContent = "Saved."; $("rainMsg").className = "ok"; rainFilled = false; refresh();
+  } catch (e) { $("rainMsg").textContent = e.message; $("rainMsg").className = "err"; }
 };
 
 const dms = d => { const s = d < 0 ? "−" : "+", a = Math.abs(d), D = Math.floor(a), M = Math.round((a - D) * 60);
@@ -1965,7 +2067,7 @@ async function refresh() {
     $("gpsTag").textContent = !g.available ? "no data" : g.fix ? `${g.fix_type} fix` : "searching";
     $("gpsTag").className = "tag " + (g.fix ? "good" : "warn");
     renderLT(d.time, d.location);
-    renderHw(d.hardware); renderCloud(d.cloud, d.environment); renderScope(d.motion, s.pointing);
+    renderHw(d.hardware); renderCloud(d.cloud, d.environment); renderIo(d.io, d.environment); renderScope(d.motion, s.pointing);
     if (d.services) $("svc").textContent = `Alpaca :${d.services.alpaca_port} · NMEA tcp :${d.services.nmea_tcp_port}`;
     renderCal(d.calibration);
   } catch (err) {
@@ -3105,10 +3207,11 @@ async function loadAlert() {
     fc.map(h => `${alClock(h.t)} ${Math.round(h.cloud)}%`).join(" · ") : "";
   const f = $("fAlert").elements;
   if (!alFilled) {                                // fill the form once; don't overwrite typing
-    for (const k of ["enabled", "mqtt", "tls", "pushover", "sensor"]) f[k].checked = !!a[k];
+    for (const k of ["enabled", "mqtt", "tls", "pushover", "sensor", "rain"]) f[k].checked = !!a[k];
     for (const k of ["host", "port", "user", "topic", "max_cloud", "min_hours", "after"]) f[k].value = a[k] ?? "";
     f.format.value = a.format;
     for (const k of ["po_priority", "pri_clearing", "pri_clouding"]) f[k].value = String(a[k] ?? 0);
+    f.pri_rain.value = String(a.pri_rain ?? 1);
     f.po_retry_min.value = +((a.po_retry ?? 300) / 60).toFixed(1); f.po_expire_min.value = +((a.po_expire ?? 3600) / 60).toFixed(1);
     alPriShow();
     alFilled = true;
@@ -3119,9 +3222,9 @@ async function loadAlert() {
 }
 async function alSave() {                       // true when saved
   const f = $("fAlert").elements, body = {};
-  for (const k of ["enabled", "mqtt", "tls", "pushover", "sensor"]) body[k] = f[k].checked;
+  for (const k of ["enabled", "mqtt", "tls", "pushover", "sensor", "rain"]) body[k] = f[k].checked;
   for (const k of ["host", "user", "topic", "after", "format"]) body[k] = f[k].value.trim();
-  for (const k of ["port", "max_cloud", "min_hours", "po_priority", "pri_clearing", "pri_clouding"]) body[k] = +f[k].value;
+  for (const k of ["port", "max_cloud", "min_hours", "po_priority", "pri_clearing", "pri_clouding", "pri_rain"]) body[k] = +f[k].value;
   body.po_retry = Math.round(+f.po_retry_min.value * 60); body.po_expire = Math.round(+f.po_expire_min.value * 60);
   if (body.po_expire < body.po_retry) return (alMsgSet("Emergency: keep repeating for at least as long as the repeat time."), false);
   for (const k of ["password", "po_token", "po_user"]) if (f[k].value) body[k] = f[k].value;
@@ -3140,10 +3243,12 @@ $("fAlert").onsubmit = ev => { ev.preventDefault(); alSave(); };
 function alPriShow() {                            // the repeat settings only matter for Emergency
   const f = $("fAlert").elements, sens = !$("alSensorRow").hidden && f.sensor.checked;
   for (const el of document.querySelectorAll("#fAlert .alsens")) el.hidden = !sens;
-  const used = ["po_priority"].concat(sens ? ["pri_clearing", "pri_clouding"] : []);
+  const wet = !$("alRainRow").hidden && f.rain.checked;
+  for (const el of document.querySelectorAll("#fAlert .alrain")) el.hidden = !wet;
+  const used = ["po_priority"].concat(sens ? ["pri_clearing", "pri_clouding"] : [], wet ? ["pri_rain"] : []);
   document.querySelector("#fAlert .alemerg").hidden = !used.some(k => f[k].value === "2");
 }
-for (const k of ["po_priority", "pri_clearing", "pri_clouding", "sensor"]) $("fAlert").elements[k].addEventListener("change", alPriShow);
+for (const k of ["po_priority", "pri_clearing", "pri_clouding", "pri_rain", "sensor", "rain"]) $("fAlert").elements[k].addEventListener("change", alPriShow);
 $("alTest").onclick = async () => {
   if (!(await alSave())) return;                // test what's on screen
   alMsgSet("Sending…", true);
