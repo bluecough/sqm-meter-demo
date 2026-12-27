@@ -134,6 +134,9 @@
           font-variant-numeric: tabular-nums; cursor: default; }
   .wifi[hidden] { display: none; }
   #ioCard [hidden] { display: none; }
+  .iosec { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+  .iosec h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px;
+              font-size: 13px; font-weight: 600; color: var(--dim); letter-spacing: .04em; text-transform: uppercase; }
   .wifi rect { fill: var(--line); } .wifi.good rect.on { fill: var(--good); }
   .wifi.fair rect.on { fill: var(--warn); } .wifi.poor rect.on { fill: var(--bad); }
   .seg { display: inline-flex; } .seg button { border-radius: 0; padding-left: 10px; padding-right: 10px; }
@@ -388,7 +391,7 @@
         </form>
         <p class="hint">The board can't tell whether anything is plugged into J15 or J16, so tick what you've
           connected. Until then the page doesn't show it, the heater output stays off and there's no rain
-          alert; once ticked, it gets a card with its readings and settings.</p>
+          alert; once ticked, its readings and settings appear at the foot of the Environment card.</p>
         <div id="ioSetupMsg"></div>
       </section>
     </div>
@@ -486,6 +489,42 @@
         <dt class="baro" hidden title="Change over the last 3 hours">Pressure trend</dt><dd class="baro" id="pTrend" hidden>–</dd>
         <dt>Reading age</dt><dd id="envAge">–</dd>
       </dl>
+        <div class="iosec addon" id="ioCard" hidden>
+        <h3><span id="ioTitle">Dew heater &amp; rain</span> <span id="ioTag" class="tag">–</span></h3>
+        <dl class="kv">
+          <dt class="ioh">Heater power (D6)</dt><dd class="ioh"><b><span id="heatPct">–</span> %</b> · <span id="heatSub">–</span></dd>
+          <dt class="ioh">Heater mode</dt><dd class="ioh" id="heatMode">–</dd>
+          <dt class="ioh" title="The heater runs in 10-second cycles: on for its share of each cycle">Output now</dt><dd class="ioh" id="heatNow">–</dd>
+          <dt class="ior">Rain sensor (D7)</dt><dd class="ior" id="rainNow">–</dd>
+          <dt>Heater / rain reading age</dt><dd id="ioAge">–</dd>
+        </dl>
+        <details class="ioh"><summary>Heater settings</summary>
+          <form id="fHeat" class="row">
+            <label>Mode <select name="mode"><option value="off">Off</option><option value="auto">Auto (from the dew point)</option><option value="on">On (fixed power)</option></select></label>
+            <label class="hauto">Start within <input name="start_c" type="number" step="0.1" min="0.1" style="width:5em"> <span class="tu">°F</span> of the dew point</label>
+            <label class="hauto">full power within <input name="full_c" type="number" step="0.1" min="0" style="width:5em"> <span class="tu">°F</span></label>
+            <label class="hauto">Power from <input name="min_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
+            <label class="hauto">to <input name="max_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
+            <label class="hon">Power <input name="on_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
+            <button class="primary">Save</button>
+          </form>
+          <p class="hint">Auto heats the window as the air nears the dew point: off until it's within the start
+            margin, rising to full power at the full-power margin, and full power whenever the humidity reaches 97 %.
+            It needs the Modulino Thermo for the dew point, and 12 V on the barrel jack (the v3.2 board's J15; on
+            USB power alone the heater has no supply). The sketch switches it off by itself if the app stops.</p>
+          <div id="heatMsg"></div>
+        </details>
+        <details class="ior"><summary>Rain sensor</summary>
+          <form id="fRain" class="row">
+            <label class="chk"><input type="checkbox" name="invert"> Its output is low when dry (invert)</label>
+            <button class="primary">Save</button>
+          </form>
+          <p class="hint">For an open-collector sensor such as the Hydreon RG-9 in its "it's raining" mode, or any
+            switch that closes when wet (between J16 pins 3 and 2). Shown to ASCOM as RainRate: 0 dry, 1 mm/h raining.
+            Rain alerts are set up under Alerts.</p>
+          <div id="rainMsg"></div>
+        </details>
+      </div>
     </div>
     <div class="card">
       <h2>GPS <span id="gpsTag" class="tag">–</span></h2>
@@ -529,44 +568,6 @@
           and cloudy nights and move them to suit your sky. The sensor needs an open view: glass and acrylic block
           its infrared, and dew on its lens reads as cloud.</p>
         <div id="cloudMsg"></div>
-      </details>
-    </div>
-    <div class="card addon" id="ioCard" hidden>
-      <h2><span id="ioTitle">Dew heater &amp; rain</span> <span id="ioTag" class="tag">–</span></h2>
-      <div class="big ioh"><span id="heatPct">–</span><span class="unit">%</span></div>
-      <p class="sub ioh" id="heatSub">dew heater power (D6)</p>
-      <dl class="kv">
-        <dt class="ioh">Heater mode</dt><dd class="ioh" id="heatMode">–</dd>
-        <dt class="ioh" title="Air temperature minus the dew point, from the Modulino Thermo: dew forms as it nears zero">Above the dew point</dt><dd class="ioh" id="heatMargin">–</dd>
-        <dt class="ioh" title="The heater runs in 10-second cycles: on for its share of each cycle">Output now</dt><dd class="ioh" id="heatNow">–</dd>
-        <dt class="ior">Rain sensor (D7)</dt><dd class="ior" id="rainNow">–</dd>
-        <dt>Reading age</dt><dd id="ioAge">–</dd>
-      </dl>
-      <details class="ioh"><summary>Heater settings</summary>
-        <form id="fHeat" class="row">
-          <label>Mode <select name="mode"><option value="off">Off</option><option value="auto">Auto (from the dew point)</option><option value="on">On (fixed power)</option></select></label>
-          <label class="hauto">Start within <input name="start_c" type="number" step="0.1" min="0.1" style="width:5em"> <span class="tu">°F</span> of the dew point</label>
-          <label class="hauto">full power within <input name="full_c" type="number" step="0.1" min="0" style="width:5em"> <span class="tu">°F</span></label>
-          <label class="hauto">Power from <input name="min_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
-          <label class="hauto">to <input name="max_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
-          <label class="hon">Power <input name="on_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
-          <button class="primary">Save</button>
-        </form>
-        <p class="hint">Auto heats the window as the air nears the dew point: off until it's within the start
-          margin, rising to full power at the full-power margin, and full power whenever the humidity reaches 97 %.
-          It needs the Modulino Thermo for the dew point, and 12 V on the barrel jack (the v3.2 board's J15; on
-          USB power alone the heater has no supply). The sketch switches it off by itself if the app stops.</p>
-        <div id="heatMsg"></div>
-      </details>
-      <details class="ior"><summary>Rain sensor</summary>
-        <form id="fRain" class="row">
-          <label class="chk"><input type="checkbox" name="invert"> Its output is low when dry (invert)</label>
-          <button class="primary">Save</button>
-        </form>
-        <p class="hint">For an open-collector sensor such as the Hydreon RG-9 in its "it's raining" mode, or any
-          switch that closes when wet (between J16 pins 3 and 2). Shown to ASCOM as RainRate: 0 dry, 1 mm/h raining.
-          Rain alerts are set up under Alerts.</p>
-        <div id="rainMsg"></div>
       </details>
     </div>
     <div class="card addon" id="scopeCard" hidden>
@@ -1312,10 +1313,9 @@ function renderIo(v, e) {
   const why = { off: "switched off", on: "fixed power", no_data: "waiting for a dew point (needs the Modulino Thermo)",
     humid: `humidity ${e && e.rh != null ? e.rh.toFixed(0) : "–"} %: full power`,
     dry: "dry: no heat needed", near: m == null ? "near the dew point" : `${dT(m).toFixed(1)} ${TU()} above the dew point` }[h.why] || "";
-  $("heatSub").textContent = h.error ? `dew heater: ${h.error}` : `dew heater power (D6) · ${why}`;
+  $("heatSub").textContent = h.error ? h.error : why;
   $("heatMode").textContent = h.mode === "on" ? `on, fixed ${h.on_pct} %` : h.mode === "auto"
     ? `auto: from ${dT(h.start_c).toFixed(1)} ${TU()} above the dew point, full power at ${dT(h.full_c).toFixed(1)} ${TU()}` : "off";
-  $("heatMargin").textContent = m == null ? "– (needs the Modulino Thermo)" : `${dT(m).toFixed(1)} ${TU()}` + (e.dew_risk ? " · dew likely" : "");
   $("heatNow").textContent = !v.fresh ? "–" : h.pct > 0 ? (h.on ? "heating" : "between pulses") : "off";
   $("rainNow").textContent = !rain.enabled ? "not set up" : rain.raining == null ? "–" :
     (rain.raining ? "raining" : "dry") + (rain.since ? ` since ${fmtClock(rain.since)}` : "");
