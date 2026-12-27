@@ -693,8 +693,9 @@
       </div>
       <div class="actw">
         <h3>Activity
-          <select id="actHours" aria-label="Activity time span"><option value="1">1 h</option><option value="6" selected>6 h</option>
-            <option value="12">12 h</option><option value="24">24 h</option><option value="72">72 h</option>
+          <select id="actHours" aria-label="Activity time span"><option value="0.5">30 min</option><option value="1">1 h</option>
+            <option value="2">2 h</option><option value="3">3 h</option><option value="6" selected>6 h</option>
+            <option value="12">12 h</option><option value="24">24 h</option>
             <option value="d31">1 month</option><option value="d92">3 months</option><option value="d183">6 months</option>
             <option value="d274">9 months</option><option value="d365">12 months</option><option value="d730">24 months</option></select></h3>
         <div class="plot act" id="actPlot"><canvas id="actChart" aria-label="When the telescope was slewing, settling, tracking or still"></canvas><div class="tip"></div></div>
@@ -3684,6 +3685,12 @@ function guideLegend(d) {
     (near ? `<span><span style="color:var(--chart4)">■</span> worse with someone close <b>${fmtSpan(near * 60)}</b></span>` : "") +
     (other ? `<span><span style="color:var(--dim)">■</span> worse, no shaking felt <b>${fmtSpan(other * 60)}</b></span>` : "") : "";
 }
+function actTicks(a, b, pw) {                     // a tick every 5 min ... 3 h, about one per 80 px
+  const want = Math.max(2, Math.floor(pw / 80)), step = [300, 600, 900, 1800, 3600, 7200, 10800].find(s => (b - a) / s <= want) || 21600;
+  const out = [];
+  for (let t = Math.ceil(a / step) * step; t <= b; t += step) out.push({ x: t, label: fmtClock(t) });
+  return out;
+}
 function drawActShort(cv) {
   const d = actData, [g, W, H] = canvasCtx(cv), now = Date.now() / 1000 + clk.off, x0 = now - d.hours * 3600;
   const gm = ((d.guiding || {}).minutes || []).filter(m => m[3] !== "slew"), ns = (d.nearby || {}).enabled ? (d.nearby.segments || []) : null;
@@ -3692,7 +3699,7 @@ function drawActShort(cv) {
   const L = 96, R = 12, T = 6, B = 24, pw = W - L - R, lh = (H - T - B) / lanes;
   const X = t => L + (t - x0) / (now - x0) * pw, line = cssv("--line"), dim = cssv("--dim");
   g.strokeStyle = line; g.fillStyle = dim;
-  for (const t of histTicks(d.hours)(x0, now, pw)) {
+  for (const t of actTicks(x0, now, pw)) {
     const x = X(t.x); g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke();
     const w = g.measureText(t.label).width; g.fillText(t.label, Math.min(Math.max(x - w / 2, L), W - w - 2), H - 6);
   }
