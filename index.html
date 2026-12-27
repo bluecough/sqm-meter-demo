@@ -69,7 +69,7 @@
     if (p === "/api/motion/history") {
       const hrs = Math.min(72, Math.max(0.1, +q.get("hours") || 6)), now = Date.now() / 1000, since = now - hrs * 3600;
       const segs = (d.motion_history || []).filter(s => s[1] > since && s[0] < now).map(([a, b, k]) => [Math.max(a, since), Math.min(b, now), k]);
-      const seconds = { slewing: 0, settling: 0, tracking: 0, still: 0 };
+      const seconds = { slewing: 0, adjusting: 0, settling: 0, tracking: 0, still: 0 };
       for (const [a, b, k] of segs) seconds[k] += b - a;
       for (const k in seconds) seconds[k] = Math.round(seconds[k]);
       const flips = (d.motion_flips || []).filter(f => f.t > since && f.t < now);
@@ -106,19 +106,19 @@
   :root {
     --bg: #0b0e14; --panel: #131824; --line: #232b3b; --text: #d9dee8; --dim: #8691a8;
     --accent: #7fb2ff; --good: #6fd39a; --warn: #f2b94b; --bad: #ff7a7a; --chart: #7fb2ff; --chart2: #f2b94b;
-    --chart3: #4fd1c5; --chart4: #c39bff;
+    --chart3: #4fd1c5; --chart4: #c39bff; --chart5: #ff8fc8;
   }
   :root { color-scheme: dark; }
   body.light {
     color-scheme: light;
     --bg: #f3f5f9; --panel: #ffffff; --line: #d6dce6; --text: #18202c; --dim: #5a6578;
     --accent: #2563eb; --good: #15803d; --warn: #b45309; --bad: #c62828; --chart: #2563eb; --chart2: #c2410c;
-    --chart3: #0f8a7e; --chart4: #7c3aed;
+    --chart3: #0f8a7e; --chart4: #7c3aed; --chart5: #be185d;
   }
   body.night {
     --bg: #000; --panel: #0d0000; --line: #2a0000; --text: #ff3b30; --dim: #a3221b;
     --accent: #ff3b30; --good: #ff3b30; --warn: #ff6a4d; --bad: #ff8c75; --chart: #ff3b30; --chart2: #a3221b;
-    --chart3: #ff6a4d; --chart4: #8c1c14;
+    --chart3: #ff6a4d; --chart4: #8c1c14; --chart5: #ffb3a6;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -238,7 +238,7 @@
   .evlist time { color: var(--dim); margin-right: 6px; }
   .actw { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
   .actw h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
-  .plot.act canvas { height: 150px; cursor: default; } .plot.act.g5 canvas { height: 184px; } .plot.act.long canvas { height: 200px; }
+  .plot.act canvas { height: 182px; cursor: default; } .plot.act.g5 canvas { height: 216px; } .plot.act.long canvas { height: 200px; }
   .msec input:not([type]), .msec input[type="number"] { width: 100%; }
   .actleg { font-size: 13px; color: var(--dim); gap: 4px 14px; margin-top: 6px; } .actleg b { color: var(--text); font-weight: 500; }
   #scopeCard { grid-column: 1 / -1; }            /* the 3D view needs the whole row */
@@ -660,7 +660,9 @@
             <option value="d274">9 months</option><option value="d365">12 months</option><option value="d730">24 months</option></select></h3>
         <div class="plot act" id="actPlot"><canvas id="actChart" aria-label="When the telescope was slewing, settling, tracking or still"></canvas><div class="tip"></div></div>
         <div class="row actleg" id="actLeg"></div>
-        <p class="hint" id="actNote">Tracking is worked out from the altitude drifting at a sidereal-like rate while the telescope is
+        <p class="hint" id="actNote"><i>At the scope</i> is someone handling the telescope (turning the polar-alignment
+          knobs, focusing, plugging cables): three or more knocks or hand nudges within two minutes, until a minute passes
+          quietly; the slews and settling in that time count towards it. Tracking is worked out from the altitude drifting at a sidereal-like rate while the telescope is
           still, so near the meridian (where the altitude hardly changes) a tracking mount can show as still. A dashed line
           (a ◆ on a nightly bar) marks a meridian flip: a slew that ends back at the same altitude (and azimuth, once the
           compass is aligned) with the tube turned upside down about its own axis, as a German equatorial mount does
@@ -1371,6 +1373,8 @@ function evText(e) {
   const t = `<time>${fmtClock(e.t)}</time>`;
   const settle = e.settled ? `settled in ${e.settle_s.toFixed(0)} s` : e.settle_s === null && e.settled === false ? "settling…" : "didn't settle";
   if (e.kind === "bump") return `${t}bump, ${e.peak_mg.toFixed(0)} mg · ${settle}`;
+  if (e.kind === "hands") return `${t}<b>at the telescope</b> ${fmtSpan(e.duration_s)}, ${e.knocks} knocks or nudges` +
+    (e.alt_change_deg != null && Math.abs(e.alt_change_deg) >= 0.05 ? ` · altitude moved ${e.alt_change_deg > 0 ? "+" : ""}${e.alt_change_deg.toFixed(2)}°` : "");
   const az = e.az_from != null && e.az_to != null ? `, az ${e.az_from.toFixed(0)}→${e.az_to.toFixed(0)}°` : "";
   if (e.flip) return `${t}<b>meridian flip</b> in ${e.duration_s.toFixed(0)} s (alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°) · ${settle}`;
   return `${t}slew ${e.angle_deg.toFixed(0)}° in ${e.duration_s.toFixed(0)} s (alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°${az}) · ${settle}`;
@@ -1384,7 +1388,7 @@ function renderScope(m, pt) {
   if (pt) sp.textContent = pt.moving ? "moving: not a zenith reading" : pt.zenith ? `zenith (${pt.alt_deg.toFixed(0)}° up)` : `aimed ${pt.alt_deg.toFixed(0)}° up: not a zenith reading`;
   if (!m.available) return;
   const st = { still: "still", slewing: "slewing", settling: "settling", vibrating: "vibrating" };
-  $("scopeTag").textContent = m.stale ? "no recent reading" : (st[m.state] || "–") + (m.tracking ? " · tracking" : "");
+  $("scopeTag").textContent = m.stale ? "no recent reading" : m.at_scope ? "at the telescope" : (st[m.state] || "–") + (m.tracking ? " · tracking" : "");
   $("scopeTag").className = "tag " + (m.stale ? "warn" : m.state === "still" ? "good" : "warn");
   $("scAlt").textContent = m.stale ? "–" : m.alt_deg.toFixed(1);
   $("scSub").textContent = m.stale ? "–" : m.aimed_at_zenith ? `pointing near the zenith (${m.zenith_distance_deg.toFixed(1)}° off)`
@@ -3515,7 +3519,7 @@ $("hours").onchange = loadHistory;
 // ---------------------------------------------------------------- guiding from PHD2 (☰ menu, motion card)
 let phdFilled = false;
 const gU = u => u === "px" ? " px" : "″", gF = (v, u) => v == null ? "–" : `${v.toFixed(2)}${gU(u)}`;
-const GFLAG = { wind: "worse while the telescope shook", bump: "worse after a knock", worse: "worse, no shaking felt (seeing, cloud, focus?)",
+const GFLAG = { wind: "worse while the telescope shook", bump: "worse after a knock", hands: "worse while you were at the telescope", worse: "worse, no shaking felt (seeing, cloud, focus?)",
                 shaky: "the telescope shook, guiding held", ok: "normal", slew: "slewing" };
 function renderGuide(g) {
   g = g || {};
@@ -3530,7 +3534,7 @@ function renderGuide(g) {
   $("scGuide").textContent = !g.enabled ? "off (☰ menu)" : !g.connected ? "not connected"
     : !L ? (g.guiding ? "guiding…" : (g.state || "idle").toLowerCase())
     : `${gF(L.rms, L.unit)} RMS` + (g.baseline != null ? ` · usual ${gF(g.baseline, L.unit)}` : "") +
-      (L.flag === "wind" || L.flag === "bump" || L.flag === "worse" ? ` · ${GFLAG[L.flag]}` : "");
+      (["wind", "bump", "hands", "worse"].includes(L.flag) ? ` · ${GFLAG[L.flag]}` : "");
   $("scGuide").style.color = L && (L.flag === "wind" || L.flag === "bump") ? "var(--bad)" : "";
 }
 $("fPhd").onsubmit = async ev => {
@@ -3543,7 +3547,7 @@ $("fPhd").onsubmit = async ev => {
 };
 
 // ---------------------------------------------------------------- telescope activity timeline
-const ACTS = [["slewing", "Slewing", "--chart"], ["settling", "Settling / wind", "--warn"],
+const ACTS = [["slewing", "Slewing", "--chart"], ["adjusting", "At the scope", "--chart5"], ["settling", "Settling / wind", "--warn"],
               ["tracking", "Tracking", "--chart3"], ["still", "Still", "--chart4"]];
 let actData = null, actSeq = 0;
 const fmtSpan = s => { s = Math.round(s); if (s < 60) return `${s} s`; const m = Math.round(s / 60);
@@ -3576,10 +3580,13 @@ function drawActivity() {
     (d.long ? `<span>totals over ${d.nights.filter(n => n.activity_hours).length} nights; bars: hours per night</span>` : "");
 }
 function guideLegend(d) {
-  let mins = 0, vib = 0, other = 0;
-  if (d.long) for (const n of d.nights) { if (n.guiding) { mins += n.guiding.minutes; vib += n.guiding.vibration_minutes; other += n.guiding.worse_minutes || 0; } }
-  else for (const m of (d.guiding || {}).minutes || []) { if (m[3] !== "slew") mins++; if (m[3] === "wind" || m[3] === "bump") vib++; if (m[3] === "worse") other++; }
+  let mins = 0, vib = 0, other = 0, hands = 0;
+  if (d.long) for (const n of d.nights) { if (n.guiding) { mins += n.guiding.minutes; vib += n.guiding.vibration_minutes;
+    other += n.guiding.worse_minutes || 0; hands += n.guiding.hands_minutes || 0; } }
+  else for (const m of (d.guiding || {}).minutes || []) { if (m[3] !== "slew") mins++; if (m[3] === "wind" || m[3] === "bump") vib++;
+    if (m[3] === "worse") other++; if (m[3] === "hands") hands++; }
   return mins ? `<span><span style="color:var(--bad)">■</span> Guiding worse while shaking <b>${fmtSpan(vib * 60)}</b> of ${fmtSpan(mins * 60)} guided</span>` +
+    (hands ? `<span><span style="color:var(--chart5)">■</span> worse while you were at the scope <b>${fmtSpan(hands * 60)}</b></span>` : "") +
     (other ? `<span><span style="color:var(--dim)">■</span> worse, no shaking felt <b>${fmtSpan(other * 60)}</b></span>` : "") : "";
 }
 function drawActShort(cv) {
@@ -3610,7 +3617,7 @@ function drawActShort(cv) {
   if (gm.length) {                                  // guiding from PHD2: one block a minute
     const i = ACTS.length, y = T + i * lh, base = d.guiding.baseline;
     g.fillStyle = dim; g.fillText("Guiding", 4, y + lh / 2 + 4);
-    const col = { ok: alpha(cssv("--chart3"), 0.35), shaky: alpha(cssv("--chart3"), 0.35), worse: dim, wind: cssv("--bad"), bump: cssv("--bad") };
+    const col = { ok: alpha(cssv("--chart3"), 0.35), shaky: alpha(cssv("--chart3"), 0.35), worse: dim, wind: cssv("--bad"), bump: cssv("--bad"), hands: cssv("--chart5") };
     for (const [t, v, u, f] of gm) {
       const xa = Math.max(L, X(t - 30)), xb = Math.min(L + pw, X(t + 30));
       if (xb < L) continue;
@@ -3672,7 +3679,8 @@ function drawActLong(cv) {
       ACTS.map(([k, name]) => n.activity_hours[k] ? `<br>${name} ${fmtSpan(n.activity_hours[k] * 3600)}` : "").join("") +
       (n.meridian_flips ? `<br>Meridian flip${n.meridian_flips > 1 ? `s: ${n.meridian_flips}` : ""}` : "") +
       (n.guiding ? `<br>Guided ${fmtSpan(n.guiding.minutes * 60)}` + (n.guiding.rms_median_as != null ? `, median ${n.guiding.rms_median_as.toFixed(2)}″ RMS` : "") +
-        (n.guiding.vibration_minutes ? `<br><span style="color:var(--bad)">Worse while shaking: ${fmtSpan(n.guiding.vibration_minutes * 60)}</span>` : "") : "") });
+        (n.guiding.vibration_minutes ? `<br><span style="color:var(--bad)">Worse while shaking: ${fmtSpan(n.guiding.vibration_minutes * 60)}</span>` : "") +
+        (n.guiding.hands_minutes ? `<br><span style="color:var(--chart5)">Worse while you were at the scope: ${fmtSpan(n.guiding.hands_minutes * 60)}</span>` : "") : "") });
   }
   if (!N.length) { g.fillStyle = dim; g.fillText("No nights with accelerometer readings in this span yet.", L + 10, T + 20); }
   cv._o.items = items;
