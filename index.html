@@ -75,7 +75,8 @@
       const flips = (d.motion_flips || []).filter(f => f.t > since && f.t < now);
       const gmin = (d.guide_minutes || []).filter(g => g[0] > since && g[0] < now);
       const guiding = { ...frame(d).guiding, minutes: gmin };
-      return json({ hours: hrs, segments: segs, flips, seconds, guiding, now: segs.length ? segs[segs.length - 1][2] : null });
+      const nearby = { ...frame(d).nearby, segments: (d.nearby_segments || []).filter(s => s[1] > since && s[0] < now) };
+      return json({ hours: hrs, segments: segs, flips, seconds, guiding, nearby, now: segs.length ? segs[segs.length - 1][2] : null });
     }
     if (p === "/api/history") {
       const h = q.get("hours"), keys = Object.keys(d.history).map(Number);
@@ -241,10 +242,19 @@
   .evlist time { color: var(--dim); margin-right: 6px; }
   .actw { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
   .actw h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
-  .plot.act canvas { height: 182px; cursor: default; } .plot.act.g5 canvas { height: 216px; } .plot.act.long canvas { height: 200px; }
+  .plot.act canvas { height: 182px; cursor: default; } .plot.act.g5 canvas { height: 216px; } .plot.act.g6 canvas { height: 250px; } .plot.act.long canvas { height: 200px; }
   .msec input:not([type]), .msec input[type="number"] { width: 100%; }
   .actleg { font-size: 13px; color: var(--dim); gap: 4px 14px; margin-top: 6px; } .actleg b { color: var(--text); font-weight: 500; }
   #scopeCard { grid-column: 1 / -1; }            /* the 3D view needs the whole row */
+  #envCard { grid-column: 1 / -1; }             /* a row of its own, so the cards after it pair up level */
+  .envgrid { display: grid; gap: 0 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items: start; }
+  .envgrid > .envcol + .envcol { border-left: 1px solid var(--line); padding-left: 20px; }
+  .envgrid .iosec { border-top: 0; margin-top: 0; padding-top: 0; }
+  .envcol h3.eh { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--dim); letter-spacing: .04em; text-transform: uppercase; }
+  .envcol .wx[hidden], .envcol[hidden] { display: none; }
+  @media (max-width: 900px) {
+    .envgrid > .envcol + .envcol { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+  }
   .scgrid { display: grid; gap: 18px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; margin-top: 8px; }
   @media (max-width: 800px) { .scgrid { grid-template-columns: minmax(0, 1fr); } }
   .sky3d { position: relative; aspect-ratio: 4 / 3; }
@@ -382,6 +392,24 @@
           accelerometer felt the telescope shake are marked on the Telescope motion card's Activity chart.</p>
         <div id="phdMsg"></div>
       </section>
+      <section class="msec">
+        <h4>People nearby (Bluetooth)</h4>
+        <form id="fNear">
+          <label class="chk"><input type="checkbox" name="enabled"> Listen for phones near the telescope</label>
+          <div id="nearPaired"></div>
+          <button class="primary">Save</button>
+        </form>
+        <p class="hint" id="nearState">–</p>
+        <p class="hint">The board's Bluetooth listens for 5 s every 15 s for phones, watches and earbuds. A phone
+          heard within about 2 m that wasn't there for the last half hour counts as <i>someone</i> (so the imaging
+          PC, or a phone left on the mount, doesn't). Only counts and signal strengths are kept, never the
+          devices' addresses. To have the meter know <i>you</i>, pair your phone with the board (Restart menu ›
+          Bluetooth › Pair a computer, then pair from the phone's Bluetooth settings) and tick it above; some
+          phones, iPhones especially, won't pair with a device like this, and then you count as <i>someone</i>.
+          With someone close, two knocks are enough to count as <i>at the scope</i>, and bumps are labelled with
+          who was there.</p>
+        <div id="nearMsg"></div>
+      </section>
       <section class="msec" id="ioSetup" hidden>
         <h4>Dew heater and rain sensor</h4>
         <form id="fIoSetup">
@@ -471,59 +499,68 @@
         <dt>Sensors found</dt><dd id="hwList">–</dd>
       </dl>
     </div>
-    <div class="card">
+    <div class="card" id="envCard">
       <h2>Environment <span id="dewTag" class="tag">–</span></h2>
-      <div class="big"><span id="temp">–</span><span class="unit tu" id="tempUnit">°F</span></div>
-      <dl class="kv">
-        <dt>Humidity</dt><dd id="rh">–</dd>
-        <dt>Dew point</dt><dd id="dp">–</dd>
-        <dt>Margin to dew</dt><dd id="margin">–</dd>
-        <dt class="wx" hidden title="From Open-Meteo for this location, checked once an hour">Weather nearby</dt><dd class="wx" id="wxNow" hidden>–</dd>
-        <dt class="wx" hidden title="Total cloud cover from Open-Meteo, checked once an hour">Cloud cover nearby</dt><dd class="wx" id="wxCloud" hidden>–</dd>
-        <dt class="wx" hidden title="Wind at 10 m from Open-Meteo, checked once an hour; direction is where it blows from">Wind nearby</dt><dd class="wx" id="wxWind" hidden>–</dd>
-        <dt class="wx" hidden title="Wind at 250 hPa, about 10 km up. Strong winds aloft mean turbulent air and poor seeing: under 40 kt usually good, 40–80 fair, over 80 poor. A rough guide, not a seeing forecast">Jet stream</dt><dd class="wx" id="wxJet" hidden>–</dd>
-        <dt class="wx" hidden title="US AQI and fine particles (PM2.5) from Open-Meteo's air-quality service">Air quality</dt><dd class="wx" id="wxAqi" hidden>–</dd>
-        <dt class="wx" hidden title="Aerosol optical depth at 550 nm: haze, smoke and dust that dim the stars. Under 0.1 excellent, 0.1–0.2 good, 0.2–0.4 hazy, over 0.4 very hazy">Transparency (aerosols)</dt><dd class="wx" id="wxAod" hidden>–</dd>
-        <dt class="baro" hidden title="Measured at the meter: what APCC and ASCOM want">Station pressure</dt><dd class="baro" id="pStation" hidden>–</dd>
-        <dt class="baro" hidden title="Reduced to sea level with the GPS altitude, like a weather report">Sea-level pressure</dt><dd class="baro" id="pSea" hidden>–</dd>
-        <dt class="baro" hidden title="Change over the last 3 hours">Pressure trend</dt><dd class="baro" id="pTrend" hidden>–</dd>
-        <dt>Reading age</dt><dd id="envAge">–</dd>
-      </dl>
-        <div class="iosec addon" id="ioCard" hidden>
-        <h3><span id="ioTitle">Dew heater &amp; rain</span> <span id="ioTag" class="tag">–</span></h3>
+      <div class="envgrid">
+      <div class="envcol">
+        <div class="big"><span id="temp">–</span><span class="unit tu" id="tempUnit">°F</span></div>
         <dl class="kv">
-          <dt class="ioh">Heater power (D6)</dt><dd class="ioh"><b><span id="heatPct">–</span> %</b> · <span id="heatSub">–</span></dd>
-          <dt class="ioh">Heater mode</dt><dd class="ioh" id="heatMode">–</dd>
-          <dt class="ioh" title="The heater runs in 10-second cycles: on for its share of each cycle">Output now</dt><dd class="ioh" id="heatNow">–</dd>
-          <dt class="ior">Rain sensor (D7)</dt><dd class="ior" id="rainNow">–</dd>
-          <dt>Heater / rain reading age</dt><dd id="ioAge">–</dd>
+          <dt>Humidity</dt><dd id="rh">–</dd>
+          <dt>Dew point</dt><dd id="dp">–</dd>
+          <dt>Margin to dew</dt><dd id="margin">–</dd>
+          <dt class="baro" hidden title="Measured at the meter: what APCC and ASCOM want">Station pressure</dt><dd class="baro" id="pStation" hidden>–</dd>
+          <dt class="baro" hidden title="Reduced to sea level with the GPS altitude, like a weather report">Sea-level pressure</dt><dd class="baro" id="pSea" hidden>–</dd>
+          <dt class="baro" hidden title="Change over the last 3 hours">Pressure trend</dt><dd class="baro" id="pTrend" hidden>–</dd>
+          <dt>Reading age</dt><dd id="envAge">–</dd>
         </dl>
-        <details class="ioh"><summary>Heater settings</summary>
-          <form id="fHeat" class="row">
-            <label>Mode <select name="mode"><option value="off">Off</option><option value="auto">Auto (from the dew point)</option><option value="on">On (fixed power)</option></select></label>
-            <label class="hauto">Start within <input name="start_c" type="number" step="0.1" min="0.1" style="width:5em"> <span class="tu">°F</span> of the dew point</label>
-            <label class="hauto">full power within <input name="full_c" type="number" step="0.1" min="0" style="width:5em"> <span class="tu">°F</span></label>
-            <label class="hauto">Power from <input name="min_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
-            <label class="hauto">to <input name="max_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
-            <label class="hon">Power <input name="on_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
-            <button class="primary">Save</button>
-          </form>
-          <p class="hint">Auto heats the window as the air nears the dew point: off until it's within the start
-            margin, rising to full power at the full-power margin, and full power whenever the humidity reaches 97 %.
-            It needs the Modulino Thermo for the dew point, and 12 V on the barrel jack (the v3.2 board's J15; on
-            USB power alone the heater has no supply). The sketch switches it off by itself if the app stops.</p>
-          <div id="heatMsg"></div>
-        </details>
-        <details class="ior"><summary>Rain sensor</summary>
-          <form id="fRain" class="row">
-            <label class="chk"><input type="checkbox" name="invert"> Its output is low when dry (invert)</label>
-            <button class="primary">Save</button>
-          </form>
-          <p class="hint">For an open-collector sensor such as the Hydreon RG-9 in its "it's raining" mode, or any
-            switch that closes when wet (between J16 pins 3 and 2). Shown to ASCOM as RainRate: 0 dry, 1 mm/h raining.
-            Rain alerts are set up under Alerts.</p>
-          <div id="rainMsg"></div>
-        </details>
+      </div>
+      <div class="envcol wx" hidden>
+        <h3 class="eh">Nearby, from Open-Meteo</h3>
+        <dl class="kv">
+          <dt class="wx" hidden title="From Open-Meteo for this location, checked once an hour">Weather</dt><dd class="wx" id="wxNow" hidden>–</dd>
+          <dt class="wx" hidden title="Total cloud cover from Open-Meteo, checked once an hour">Cloud cover</dt><dd class="wx" id="wxCloud" hidden>–</dd>
+          <dt class="wx" hidden title="Wind at 10 m from Open-Meteo, checked once an hour; direction is where it blows from">Wind</dt><dd class="wx" id="wxWind" hidden>–</dd>
+          <dt class="wx" hidden title="Wind at 250 hPa, about 10 km up. Strong winds aloft mean turbulent air and poor seeing: under 40 kt usually good, 40–80 fair, over 80 poor. A rough guide, not a seeing forecast">Jet stream</dt><dd class="wx" id="wxJet" hidden>–</dd>
+          <dt class="wx" hidden title="US AQI and fine particles (PM2.5) from Open-Meteo's air-quality service">Air quality</dt><dd class="wx" id="wxAqi" hidden>–</dd>
+          <dt class="wx" hidden title="Aerosol optical depth at 550 nm: haze, smoke and dust that dim the stars. Under 0.1 excellent, 0.1–0.2 good, 0.2–0.4 hazy, over 0.4 very hazy">Transparency (aerosols)</dt><dd class="wx" id="wxAod" hidden>–</dd>
+        </dl>
+      </div>
+      <div class="envcol iosec addon" id="ioCard" hidden>
+      <h3><span id="ioTitle">Dew heater &amp; rain</span> <span id="ioTag" class="tag">–</span></h3>
+      <dl class="kv">
+        <dt class="ioh">Heater power (D6)</dt><dd class="ioh"><b><span id="heatPct">–</span> %</b> · <span id="heatSub">–</span></dd>
+        <dt class="ioh">Heater mode</dt><dd class="ioh" id="heatMode">–</dd>
+        <dt class="ioh" title="The heater runs in 10-second cycles: on for its share of each cycle">Output now</dt><dd class="ioh" id="heatNow">–</dd>
+        <dt class="ior">Rain sensor (D7)</dt><dd class="ior" id="rainNow">–</dd>
+        <dt>Reading age</dt><dd id="ioAge">–</dd>
+      </dl>
+      <details class="ioh"><summary>Heater settings</summary>
+        <form id="fHeat" class="row">
+          <label>Mode <select name="mode"><option value="off">Off</option><option value="auto">Auto (from the dew point)</option><option value="on">On (fixed power)</option></select></label>
+          <label class="hauto">Start within <input name="start_c" type="number" step="0.1" min="0.1" style="width:5em"> <span class="tu">°F</span> of the dew point</label>
+          <label class="hauto">full power within <input name="full_c" type="number" step="0.1" min="0" style="width:5em"> <span class="tu">°F</span></label>
+          <label class="hauto">Power from <input name="min_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
+          <label class="hauto">to <input name="max_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
+          <label class="hon">Power <input name="on_pct" type="number" min="0" max="100" step="5" style="width:4.5em"> %</label>
+          <button class="primary">Save</button>
+        </form>
+        <p class="hint">Auto heats the window as the air nears the dew point: off until it's within the start
+          margin, rising to full power at the full-power margin, and full power whenever the humidity reaches 97 %.
+          It needs the Modulino Thermo for the dew point, and 12 V on the barrel jack (the v3.2 board's J15; on
+          USB power alone the heater has no supply). The sketch switches it off by itself if the app stops.</p>
+        <div id="heatMsg"></div>
+      </details>
+      <details class="ior"><summary>Rain sensor</summary>
+        <form id="fRain" class="row">
+          <label class="chk"><input type="checkbox" name="invert"> Its output is low when dry (invert)</label>
+          <button class="primary">Save</button>
+        </form>
+        <p class="hint">For an open-collector sensor such as the Hydreon RG-9 in its "it's raining" mode, or any
+          switch that closes when wet (between J16 pins 3 and 2). Shown to ASCOM as RainRate: 0 dry, 1 mm/h raining.
+          Rain alerts are set up under Alerts.</p>
+        <div id="rainMsg"></div>
+      </details>
+    </div>
       </div>
     </div>
     <div class="card">
@@ -646,6 +683,7 @@
         <dt title="Slow altitude change while still, from a straight-line fit over up to 15 minutes. Sidereal tracking moves the altitude by up to 15″ a second">Altitude drift</dt><dd id="scDrift">–</dd>
         <dt title="How long the vibration took to die away after slews and knocks">Settle time</dt><dd id="scSettle">–</dd>
         <dt>Bumps, last hour</dt><dd id="scBumps">–</dd>
+        <dt title="Phones heard close to the telescope by the board's Bluetooth (set it up in the ☰ menu)">People nearby</dt><dd id="scNear">–</dd>
         <dt title="Guiding RMS from PHD2 for the last minute, against the usual RMS of calm minutes (set it up in the ☰ menu)">Guiding (PHD2)</dt><dd id="scGuide">–</dd>
         <dt>Sensor</dt><dd id="scSensor">–</dd>
       </dl>
@@ -1372,9 +1410,10 @@ const dms = d => { const s = d < 0 ? "−" : "+", a = Math.abs(d), D = Math.floo
 function evText(e) {
   const t = `<time>${fmtClock(e.t)}</time>`;
   const settle = e.settled ? `settled in ${e.settle_s.toFixed(0)} s` : e.settle_s === null && e.settled === false ? "settling…" : "didn't settle";
-  if (e.kind === "bump") return `${t}bump, ${e.peak_mg.toFixed(0)} mg · ${settle}`;
+  const who = e.person ? ` · ${NEARW[e.person]}` : "";
+  if (e.kind === "bump") return `${t}bump, ${e.peak_mg.toFixed(0)} mg · ${settle}${who}`;
   if (e.kind === "hands") return `${t}<b>at the telescope</b> ${fmtSpan(e.duration_s)}, ${e.knocks} knocks or nudges` +
-    (e.alt_change_deg != null && Math.abs(e.alt_change_deg) >= 0.05 ? ` · altitude moved ${e.alt_change_deg > 0 ? "+" : ""}${e.alt_change_deg.toFixed(2)}°` : "");
+    (e.alt_change_deg != null && Math.abs(e.alt_change_deg) >= 0.05 ? ` · altitude moved ${e.alt_change_deg > 0 ? "+" : ""}${e.alt_change_deg.toFixed(2)}°` : "") + who;
   const az = e.az_from != null && e.az_to != null ? `, az ${e.az_from.toFixed(0)}→${e.az_to.toFixed(0)}°` : "";
   if (e.flip) return `${t}<b>meridian flip</b> in ${e.duration_s.toFixed(0)} s (alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°) · ${settle}`;
   return `${t}slew ${e.angle_deg.toFixed(0)}° in ${e.duration_s.toFixed(0)} s (alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°${az}) · ${settle}`;
@@ -2183,7 +2222,7 @@ async function refresh() {
     $("gpsTag").textContent = !g.available ? "no data" : g.fix ? `${g.fix_type} fix` : "searching";
     $("gpsTag").className = "tag " + (g.fix ? "good" : "warn");
     renderLT(d.time, d.location);
-    renderHw(d.hardware); renderCloud(d.cloud, d.environment); renderIo(d.io, d.environment); renderScope(d.motion, s.pointing); renderGuide(d.guiding);
+    renderHw(d.hardware); renderCloud(d.cloud, d.environment); renderIo(d.io, d.environment); renderScope(d.motion, s.pointing); renderGuide(d.guiding); renderNear(d.nearby);
     if (d.services) $("svc").textContent = `Alpaca :${d.services.alpaca_port} · NMEA tcp :${d.services.nmea_tcp_port}`;
     renderCal(d.calibration);
   } catch (err) {
@@ -3519,7 +3558,8 @@ $("hours").onchange = loadHistory;
 // ---------------------------------------------------------------- guiding from PHD2 (☰ menu, motion card)
 let phdFilled = false;
 const gU = u => u === "px" ? " px" : "″", gF = (v, u) => v == null ? "–" : `${v.toFixed(2)}${gU(u)}`;
-const GFLAG = { wind: "worse while the telescope shook", bump: "worse after a knock", hands: "worse while you were at the telescope", worse: "worse, no shaking felt (seeing, cloud, focus?)",
+const GFLAG = { wind: "worse while the telescope shook", bump: "worse after a knock", hands: "worse while you were at the telescope",
+                near: "worse while someone was close to the telescope", worse: "worse, no shaking felt (seeing, cloud, focus?)",
                 shaky: "the telescope shook, guiding held", ok: "normal", slew: "slewing" };
 function renderGuide(g) {
   g = g || {};
@@ -3534,7 +3574,7 @@ function renderGuide(g) {
   $("scGuide").textContent = !g.enabled ? "off (☰ menu)" : !g.connected ? "not connected"
     : !L ? (g.guiding ? "guiding…" : (g.state || "idle").toLowerCase())
     : `${gF(L.rms, L.unit)} RMS` + (g.baseline != null ? ` · usual ${gF(g.baseline, L.unit)}` : "") +
-      (["wind", "bump", "hands", "worse"].includes(L.flag) ? ` · ${GFLAG[L.flag]}` : "");
+      (["wind", "bump", "hands", "near", "worse"].includes(L.flag) ? ` · ${GFLAG[L.flag]}` : "");
   $("scGuide").style.color = L && (L.flag === "wind" || L.flag === "bump") ? "var(--bad)" : "";
 }
 $("fPhd").onsubmit = async ev => {
@@ -3543,6 +3583,41 @@ $("fPhd").onsubmit = async ev => {
   try {
     await api("/api/settings/phd2", { enabled: f.enabled.checked, host: f.host.value.trim(), port: +f.port.value || 4400 });
     m.textContent = "Saved."; m.className = "ok"; phdFilled = false; refresh();
+  } catch (e) { m.textContent = e.message; m.className = "err"; }
+};
+
+// ---------------------------------------------------------------- people nearby (Bluetooth, ☰ menu)
+let nearFilled = false;
+const NEARW = { you: "you", someone: "someone", none: "no phone nearby" };
+function renderNear(n) {
+  n = n || {};
+  const f = $("fNear");
+  if (!nearFilled && !f.contains(document.activeElement)) {
+    f.elements.enabled.checked = !!n.enabled;
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    $("nearPaired").innerHTML = (n.paired || []).length
+      ? `<p class="hint" style="margin:0 0 4px">Paired with the board: tick yours</p>` + n.paired.map(p =>
+          `<label class="chk"><input type="checkbox" name="mine" value="${esc(p.addr)}"${p.mine ? " checked" : ""}> ${esc(p.name || p.addr)}` +
+          `${p.rssi != null ? ` <span class="hint" style="margin:0">(${p.rssi} dBm)</span>` : ""}</label>`).join("")
+      : "";
+    nearFilled = true;
+  }
+  const now = n.now || {};
+  $("nearState").textContent = !n.enabled ? "Off." : !n.service ? "Waiting for the board's Bluetooth service (installed with the board's helpers)…"
+    : !n.scanning ? "Starting the scan…"
+    : now.level === "you" ? `Listening: you're close (${now.you_dbm} dBm).`
+    : now.level === "someone" ? "Listening: someone is close to the telescope."
+    : `Listening: no one close${now.close ? ` (${now.close} device${now.close > 1 ? "s" : ""} always there, ignored)` : ""}.`;
+  $("scNear").textContent = !n.enabled ? "off (☰ menu)" : !n.scanning ? "–" : now.level === "you" ? `you (${now.you_dbm} dBm)`
+    : now.level === "someone" ? "someone close" : "no one close";
+}
+$("fNear").onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target, m = $("nearMsg");
+  try {
+    await api("/api/settings/nearby", { enabled: f.elements.enabled.checked,
+      mine: [...f.querySelectorAll('input[name="mine"]:checked')].map(i => i.value) });
+    m.textContent = "Saved."; m.className = "ok"; nearFilled = false; refresh();
   } catch (e) { m.textContent = e.message; m.className = "err"; }
 };
 
@@ -3566,7 +3641,8 @@ function drawActivity() {
   const cv = $("actChart"), d = actData;
   if (!d || !cv.clientWidth) return;
   $("actPlot").classList.toggle("long", d.long);
-  $("actPlot").classList.toggle("g5", !d.long && ((d.guiding || {}).minutes || []).some(m => m[3] !== "slew"));
+  const extra = d.long ? 0 : (((d.guiding || {}).minutes || []).some(m => m[3] !== "slew") ? 1 : 0) + ((d.nearby || {}).enabled ? 1 : 0);
+  $("actPlot").classList.toggle("g5", extra === 1); $("actPlot").classList.toggle("g6", extra === 2);
   if (cv._mode !== d.long) { cv._hi = null; $("actPlot").querySelector(".tip").style.display = "none"; cv._mode = d.long; }
   cv._o = { items: [], tip: it => it.tip }; cv._draw = d.long ? drawActLong : drawActShort; cv._draw(cv); hookHover(cv);
   const tot = {};
@@ -3576,22 +3652,32 @@ function drawActivity() {
   const nflip = d.long ? d.nights.reduce((a, n) => a + (n.meridian_flips || 0), 0) : (d.flips || []).length;
   $("actLeg").innerHTML = ACTS.filter(([k]) => !(d.long && k === "still")).map(([k, name, c]) => `<span><span style="color:var(${c})">■</span> ${name}` +
     (any ? ` <b>${fmtSpan(tot[k] || 0)}</b>` : "") + `</span>`).join("") +
-    `<span><span style="color:var(--text)">┆</span> Meridian flip <b>${nflip}</b></span>` + guideLegend(d) +
+    `<span><span style="color:var(--text)">┆</span> Meridian flip <b>${nflip}</b></span>` + guideLegend(d) + nearLegend(d) +
     (d.long ? `<span>totals over ${d.nights.filter(n => n.activity_hours).length} nights; bars: hours per night</span>` : "");
 }
+function nearLegend(d) {
+  let you = 0, some = 0;
+  if (d.long) for (const n of d.nights) { if (n.nearby_minutes) { you += n.nearby_minutes.you * 60; some += n.nearby_minutes.someone * 60; } }
+  else if ((d.nearby || {}).enabled) for (const [a, b, lv] of d.nearby.segments || []) { if (lv === "you") you += b - a; else some += b - a; }
+  else return "";
+  return (you || some || (d.nearby || {}).enabled) ? `<span><span style="color:var(--good)">■</span> You close <b>${fmtSpan(you)}</b></span>` +
+    `<span><span style="color:${alpha(cssv("--good"), 0.45)}">■</span> Someone close <b>${fmtSpan(some)}</b></span>` : "";
+}
 function guideLegend(d) {
-  let mins = 0, vib = 0, other = 0, hands = 0;
+  let mins = 0, vib = 0, other = 0, hands = 0, near = 0;
   if (d.long) for (const n of d.nights) { if (n.guiding) { mins += n.guiding.minutes; vib += n.guiding.vibration_minutes;
-    other += n.guiding.worse_minutes || 0; hands += n.guiding.hands_minutes || 0; } }
+    other += n.guiding.worse_minutes || 0; hands += n.guiding.hands_minutes || 0; near += n.guiding.near_minutes || 0; } }
   else for (const m of (d.guiding || {}).minutes || []) { if (m[3] !== "slew") mins++; if (m[3] === "wind" || m[3] === "bump") vib++;
-    if (m[3] === "worse") other++; if (m[3] === "hands") hands++; }
+    if (m[3] === "worse") other++; if (m[3] === "hands") hands++; if (m[3] === "near") near++; }
   return mins ? `<span><span style="color:var(--bad)">■</span> Guiding worse while shaking <b>${fmtSpan(vib * 60)}</b> of ${fmtSpan(mins * 60)} guided</span>` +
     (hands ? `<span><span style="color:var(--chart5)">■</span> worse while you were at the scope <b>${fmtSpan(hands * 60)}</b></span>` : "") +
+    (near ? `<span><span style="color:var(--chart4)">■</span> worse with someone close <b>${fmtSpan(near * 60)}</b></span>` : "") +
     (other ? `<span><span style="color:var(--dim)">■</span> worse, no shaking felt <b>${fmtSpan(other * 60)}</b></span>` : "") : "";
 }
 function drawActShort(cv) {
   const d = actData, [g, W, H] = canvasCtx(cv), now = Date.now() / 1000 + clk.off, x0 = now - d.hours * 3600;
-  const gm = ((d.guiding || {}).minutes || []).filter(m => m[3] !== "slew"), lanes = ACTS.length + (gm.length ? 1 : 0);
+  const gm = ((d.guiding || {}).minutes || []).filter(m => m[3] !== "slew"), ns = (d.nearby || {}).enabled ? (d.nearby.segments || []) : null;
+  const lanes = ACTS.length + (gm.length ? 1 : 0) + (ns ? 1 : 0);
   const L = 96, R = 12, T = 6, B = 24, pw = W - L - R, lh = (H - T - B) / lanes;
   const X = t => L + (t - x0) / (now - x0) * pw, line = cssv("--line"), dim = cssv("--dim");
   g.strokeStyle = line; g.fillStyle = dim;
@@ -3617,7 +3703,7 @@ function drawActShort(cv) {
   if (gm.length) {                                  // guiding from PHD2: one block a minute
     const i = ACTS.length, y = T + i * lh, base = d.guiding.baseline;
     g.fillStyle = dim; g.fillText("Guiding", 4, y + lh / 2 + 4);
-    const col = { ok: alpha(cssv("--chart3"), 0.35), shaky: alpha(cssv("--chart3"), 0.35), worse: dim, wind: cssv("--bad"), bump: cssv("--bad"), hands: cssv("--chart5") };
+    const col = { ok: alpha(cssv("--chart3"), 0.35), shaky: alpha(cssv("--chart3"), 0.35), worse: dim, wind: cssv("--bad"), bump: cssv("--bad"), hands: cssv("--chart5"), near: cssv("--chart4") };
     for (const [t, v, u, f] of gm) {
       const xa = Math.max(L, X(t - 30)), xb = Math.min(L + pw, X(t + 30));
       if (xb < L) continue;
@@ -3625,6 +3711,18 @@ function drawActShort(cv) {
       items.push({ x: t, a: t - 30, b: t + 30, lane: i, tip: `<b>Guiding</b> ${fmtClock(t - 30)}<br>${gF(v, u)} RMS` +
         (base != null ? ` (usual ${gF(base, u)})` : "") + `<br>${GFLAG[f] || f}` });
     }
+  }
+  if (ns) {                                         // people nearby (Bluetooth)
+    const i = ACTS.length + (gm.length ? 1 : 0), y = T + i * lh;
+    g.fillStyle = dim; g.fillText("People nearby", 4, y + lh / 2 + 4);
+    for (const [a, b, lv] of ns) {
+      const xa = Math.max(L, X(a)), xb = Math.min(L + pw, X(b));
+      if (xb < L) continue;
+      g.fillStyle = lv === "you" ? cssv("--good") : alpha(cssv("--good"), 0.45);
+      g.fillRect(xa, y + 3, Math.max(1.5, xb - xa), lh - 6);
+      items.push({ x: (a + b) / 2, a, b, lane: i, tip: `<b>${lv === "you" ? "You" : "Someone"}</b> close to the telescope<br>${fmtClock(a)} – ${fmtClock(b)}<br>${fmtSpan(b - a)}` });
+    }
+    if (!ns.length) { g.fillStyle = dim; g.fillText("no one close", L + 6, y + lh / 2 + 4); }
   }
   const txt = cssv("--text");
   for (const f of d.flips || []) {                  // meridian flips: a dashed line across the lanes
@@ -3680,7 +3778,8 @@ function drawActLong(cv) {
       (n.meridian_flips ? `<br>Meridian flip${n.meridian_flips > 1 ? `s: ${n.meridian_flips}` : ""}` : "") +
       (n.guiding ? `<br>Guided ${fmtSpan(n.guiding.minutes * 60)}` + (n.guiding.rms_median_as != null ? `, median ${n.guiding.rms_median_as.toFixed(2)}″ RMS` : "") +
         (n.guiding.vibration_minutes ? `<br><span style="color:var(--bad)">Worse while shaking: ${fmtSpan(n.guiding.vibration_minutes * 60)}</span>` : "") +
-        (n.guiding.hands_minutes ? `<br><span style="color:var(--chart5)">Worse while you were at the scope: ${fmtSpan(n.guiding.hands_minutes * 60)}</span>` : "") : "") });
+        (n.guiding.hands_minutes ? `<br><span style="color:var(--chart5)">Worse while you were at the scope: ${fmtSpan(n.guiding.hands_minutes * 60)}</span>` : "") : "") +
+      (n.nearby_minutes ? `<br>People close: you ${fmtSpan(n.nearby_minutes.you * 60)}, someone ${fmtSpan(n.nearby_minutes.someone * 60)}` : "") });
   }
   if (!N.length) { g.fillStyle = dim; g.fillText("No nights with accelerometer readings in this span yet.", L + 10, T + 20); }
   cv._o.items = items;
