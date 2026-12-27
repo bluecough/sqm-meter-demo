@@ -240,6 +240,8 @@
   .evlist { list-style: none; padding: 0; margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
   .evlist li { padding: 3px 0; border-top: 1px solid var(--line); } .evlist li:first-child { border-top: 0; }
   .evlist time { color: var(--dim); margin-right: 6px; }
+  h3.evh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  h3.evh select { font-size: 12px; padding: 2px 6px; text-transform: none; letter-spacing: 0; }
   .actw { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
   .actw h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
   .plot.act canvas { height: 182px; cursor: default; } .plot.act.g5 canvas { height: 216px; } .plot.act.g6 canvas { height: 250px; } .plot.act.long canvas { height: 200px; }
@@ -687,7 +689,8 @@
         <dt title="Guiding RMS from PHD2 for the last minute, against the usual RMS of calm minutes (set it up in the ☰ menu)">Guiding (PHD2)</dt><dd id="scGuide">–</dd>
         <dt>Sensor</dt><dd id="scSensor">–</dd>
       </dl>
-      <h3>Recent slews and bumps</h3>
+      <h3 class="evh">Recent slews and bumps
+        <select id="evCoords" aria-label="Show slews in"><option value="altaz">Alt / Az</option><option value="radec">RA / Dec</option></select></h3>
       <ul class="evlist" id="scEvents"><li style="color:var(--dim)">none yet</li></ul>
       </div>
       </div>
@@ -1406,6 +1409,26 @@ $("fRain").onsubmit = async ev => {
 
 const dms = d => { const s = d < 0 ? "−" : "+", a = Math.abs(d), D = Math.floor(a), M = Math.round((a - D) * 60);
   return `${s}${D}° ${pad2(M === 60 ? 59 : M)}′`; };
+// where a slew went: alt / az as measured, or RA / Dec (of date) from them, the location and the time
+let evCoords = "altaz";
+try { if (localStorage.getItem("evCoords") === "radec") evCoords = "radec"; } catch (e) {}
+function radec(alt, az, t) {                  // degrees, az from north through east -> [RA hours, Dec degrees]
+  const r = Math.PI / 180, la = clk.lat * r, A = alt * r, Z = az * r;
+  const sd = Math.sin(A) * Math.sin(la) + Math.cos(A) * Math.cos(la) * Math.cos(Z), dec = Math.asin(Math.max(-1, Math.min(1, sd)));
+  const H = Math.atan2(-Math.sin(Z) * Math.cos(A), (Math.sin(A) - Math.sin(la) * sd) / Math.cos(la));
+  return [(((lstHours(t, clk.lon) - H / r / 15) % 24) + 24) % 24, dec / r];
+}
+const fmtRA = h => { const m = Math.round(h * 60) % 1440; return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`; };
+const fmtDec = d => `${d < 0 ? "−" : "+"}${Math.abs(d).toFixed(0)}°`;
+function slewWhere(e) {
+  const altaz = `alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°` +
+    (e.az_from != null && e.az_to != null ? `, az ${e.az_from.toFixed(0)}→${e.az_to.toFixed(0)}°` : "");
+  if (evCoords !== "radec") return altaz;
+  if (e.az_from == null || e.az_to == null) return `${altaz}; RA/Dec needs the compass aligned`;
+  if (clk.lat == null || clk.lon == null) return `${altaz}; RA/Dec needs a location`;
+  const [r0, d0] = radec(e.alt_from, e.az_from, e.t), [r1, d1] = radec(e.alt_to, e.az_to, e.t + e.duration_s);
+  return `RA ${fmtRA(r0)}→${fmtRA(r1)}, Dec ${fmtDec(d0)}→${fmtDec(d1)}`;
+}
 function evText(e) {
   const t = `<time>${fmtClock(e.t)}</time>`;
   const settle = e.settled ? `settled in ${e.settle_s.toFixed(0)} s` : e.settle_s === null && e.settled === false ? "settling…" : "didn't settle";
@@ -1413,9 +1436,9 @@ function evText(e) {
   if (e.kind === "bump") return `${t}bump, ${e.peak_mg.toFixed(0)} mg · ${settle}${who}`;
   if (e.kind === "hands") return `${t}<b>at the telescope</b> ${fmtSpan(e.duration_s)}, ${e.knocks} knocks or nudges` +
     (e.alt_change_deg != null && Math.abs(e.alt_change_deg) >= 0.05 ? ` · altitude moved ${e.alt_change_deg > 0 ? "+" : ""}${e.alt_change_deg.toFixed(2)}°` : "") + who;
-  const az = e.az_from != null && e.az_to != null ? `, az ${e.az_from.toFixed(0)}→${e.az_to.toFixed(0)}°` : "";
-  if (e.flip) return `${t}<b>meridian flip</b> in ${e.duration_s.toFixed(0)} s (alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°) · ${settle}`;
-  return `${t}slew ${e.angle_deg.toFixed(0)}° in ${e.duration_s.toFixed(0)} s (alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°${az}) · ${settle}`;
+  const where = slewWhere(e);
+  if (e.flip) return `${t}<b>meridian flip</b> in ${e.duration_s.toFixed(0)} s (${where}) · ${settle}`;
+  return `${t}slew ${e.angle_deg.toFixed(0)}° in ${e.duration_s.toFixed(0)} s (${where}) · ${settle}`;
 }
 function renderScope(m, pt) {
   m = m || {};
@@ -3819,6 +3842,9 @@ function drawActLong(cv) {
   if (cv._hi != null && items[cv._hi]) { const x = X(items[cv._hi].x); g.strokeStyle = cssv("--accent"); g.setLineDash([3, 3]);
     g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke(); g.setLineDash([]); }
 }
+$("evCoords").value = evCoords;
+$("evCoords").onchange = () => { evCoords = $("evCoords").value; try { localStorage.setItem("evCoords", evCoords); } catch (e) {}
+  renderScope(lastMotion, lastPointing); };
 $("actHours").onchange = () => { try { localStorage.setItem("actHours", $("actHours").value); } catch (e) {} loadActivity(); };
 try { const v = localStorage.getItem("actHours"); if (v && [...$("actHours").options].some(o => o.value === v)) $("actHours").value = v; } catch (e) {}
 setInterval(loadActivity, 60000);
