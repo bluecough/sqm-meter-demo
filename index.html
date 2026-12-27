@@ -154,9 +154,31 @@
   .menu { position: relative; }
   #menuBtn { display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px; line-height: 0; }
   #menuBtn svg rect { fill: currentColor; }
-  .menupanel { left: 0; right: auto; width: min(360px, calc(100vw - 32px)); max-height: calc(100vh - 90px); overflow: auto; }
+  .menupanel { left: 0; right: auto; width: min(300px, calc(100vw - 32px)); }
   .menupanel h3 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 0 0 8px; letter-spacing: .04em; text-transform: uppercase; }
-  .msec + .msec { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+  .mgrp:not(:has(> details:not([hidden]))) { display: none; }          /* a group with nothing to show */
+  .mg { font-size: 11px; font-weight: 600; color: var(--dim); letter-spacing: .06em; text-transform: uppercase; margin: 14px 0 4px; }
+  .mgrp:first-of-type .mg { margin-top: 2px; }
+  details.msec { margin: 0 0 2px; }
+  details.msec > summary { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; list-style: none; border-radius: 8px; }
+  details.msec > summary::-webkit-details-marker { display: none; }
+  details.msec > summary:hover, details.msec[open] > summary { background: var(--line); }
+  details.msec > summary::after { content: "›"; color: var(--dim); font-size: 16px; line-height: 1; }
+  details.msec .mt { font-size: 14px; font-weight: 600; }
+  details.msec .ms { margin-left: auto; font-size: 12px; color: var(--dim); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
+  /* the open section pops out beside the menu (over it on a narrow screen, with a Back button) */
+  details.msec > .mb { position: absolute; left: calc(100% + 8px); top: 0; width: min(380px, calc(100vw - 32px));
+                       max-height: calc(100vh - 90px); overflow: auto; background: var(--panel); border: 1px solid var(--line);
+                       border-radius: 10px; padding: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.35); z-index: 21; }
+  details.msec .mbh { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+  details.msec .mbh h4 { margin: 0; flex: 1; }
+  details.msec .mbh button { padding: 2px 8px; }
+  details.msec .mbh .back { display: none; }
+  details.msec .mb > .hint:first-of-type { margin-top: 0; }
+  @media (max-width: 760px) {
+    details.msec > .mb { left: 0; top: 0; width: 100%; box-sizing: border-box; min-height: 100%; }
+    details.msec .mbh .back { display: inline-block; } details.msec .mbh .x { display: none; }
+  }
   .msec h4 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
   .msec label { display: grid; gap: 4px; font-size: 13px; }
   .msec [hidden] { display: none !important; }
@@ -375,8 +397,11 @@
       </svg></button>
     <div id="menuPanel" class="sysmenu menupanel" hidden>
       <h3>Settings</h3>
-      <section class="msec" id="wifiSec" hidden>
-        <h4>Wi-Fi network</h4>
+      <div class="mgrp"><div class="mg">Network</div>
+      <details class="msec" data-k="wifi" id="wifiSec" hidden>
+        <summary><span class="mt">Wi-Fi network</span><span class="ms" id="sum_wifi"></span></summary>
+        <div class="mb">
+          <div class="mbh"><button type="button" class="back" aria-label="Back to settings">‹ Settings</button><h4>Wi-Fi network</h4><button type="button" class="x" aria-label="Close">×</button></div>
         <p class="hint" id="wifiState" style="margin-top:0">–</p>
         <form id="fWifi">
           <label>Join another network <select name="pick" id="wifiNets"><option value="">Looking…</option></select></label>
@@ -390,9 +415,14 @@
         <p class="hint" id="wifiHotHint">For a site with no Wi-Fi (field mode). It also starts by itself 2 minutes after the meter
           finds its saved Wi-Fi out of reach, and stays up while anything is connected to it.</p>
         <div id="wifiMsg"></div>
-      </section>
-      <section class="msec">
-        <h4>Smoothing</h4>
+        </div>
+      </details>
+      </div>
+      <div class="mgrp"><div class="mg">Readings</div>
+      <details class="msec" data-k="smooth">
+        <summary><span class="mt">Smoothing</span><span class="ms" id="sum_smooth"></span></summary>
+        <div class="mb">
+          <div class="mbh"><button type="button" class="back" aria-label="Back to settings">‹ Settings</button><h4>Smoothing</h4><button type="button" class="x" aria-label="Close">×</button></div>
         <label>Temperature, humidity and pressure
           <select id="smoothSel">
             <option value="0">Off: the latest reading</option>
@@ -404,9 +434,14 @@
           point, the dew heater's Auto mode and ASCOM (as AveragePeriod) all use it; the logs keep the raw
           minute averages, so you can change it any time.</p>
         <p id="smoothMsg" class="hint"></p>
-      </section>
-      <section class="msec">
-        <h4>Guiding (PHD2)</h4>
+        </div>
+      </details>
+      </div>
+      <div class="mgrp"><div class="mg">Telescope</div>
+      <details class="msec" data-k="phd2">
+        <summary><span class="mt">Guiding (PHD2)</span><span class="ms" id="sum_phd2"></span></summary>
+        <div class="mb">
+          <div class="mbh"><button type="button" class="back" aria-label="Back to settings">‹ Settings</button><h4>Guiding (PHD2)</h4><button type="button" class="x" aria-label="Close">×</button></div>
         <form id="fPhd">
           <label class="chk"><input type="checkbox" name="enabled"> Read guiding from PHD2</label>
           <label>Computer running PHD2 <input name="host" placeholder="imaging-pc.local or 192.168.86.50" autocomplete="off" spellcheck="false"></label>
@@ -419,9 +454,12 @@
           minute's RMS is compared with the usual RMS of calm minutes; minutes at least 1.5× worse while the
           accelerometer felt the telescope shake are marked on the Telescope motion card's Activity chart.</p>
         <div id="phdMsg"></div>
-      </section>
-      <section class="msec">
-        <h4>People nearby (Bluetooth)</h4>
+        </div>
+      </details>
+      <details class="msec" data-k="near">
+        <summary><span class="mt">People nearby (Bluetooth)</span><span class="ms" id="sum_near"></span></summary>
+        <div class="mb">
+          <div class="mbh"><button type="button" class="back" aria-label="Back to settings">‹ Settings</button><h4>People nearby (Bluetooth)</h4><button type="button" class="x" aria-label="Close">×</button></div>
         <form id="fNear">
           <label class="chk"><input type="checkbox" name="enabled"> Listen for phones near the telescope</label>
           <div id="nearPaired"></div>
@@ -437,9 +475,14 @@
           With someone close, two knocks are enough to count as <i>at the scope</i>, and bumps are labelled with
           who was there.</p>
         <div id="nearMsg"></div>
-      </section>
-      <section class="msec" id="ioSetup" hidden>
-        <h4>Dew heater and rain sensor</h4>
+        </div>
+      </details>
+      </div>
+      <div class="mgrp"><div class="mg">Board add-ons</div>
+      <details class="msec" data-k="io" id="ioSetup" hidden>
+        <summary><span class="mt">Dew heater and rain sensor</span><span class="ms" id="sum_io"></span></summary>
+        <div class="mb">
+          <div class="mbh"><button type="button" class="back" aria-label="Back to settings">‹ Settings</button><h4>Dew heater and rain sensor</h4><button type="button" class="x" aria-label="Close">×</button></div>
         <form id="fIoSetup">
           <label class="chk"><input type="checkbox" name="heater"> A dew heater is connected (J15 / D6)</label>
           <label class="chk"><input type="checkbox" name="rain"> A rain sensor is connected (J16 / D7)</label>
@@ -449,7 +492,9 @@
           connected. Until then the page doesn't show it, the heater output stays off and there's no rain
           alert; once ticked, its readings and settings appear at the foot of the Environment card.</p>
         <div id="ioSetupMsg"></div>
-      </section>
+        </div>
+      </details>
+      </div>
     </div>
   </div>
   <span id="dot" class="dot"></span>
@@ -1369,6 +1414,7 @@ function renderIo(v, e) {
   if (!v.supported) return;
   const s = $("fIoSetup").elements;
   if (!ioSetupFilled && !$("fIoSetup").contains(document.activeElement)) { s.heater.checked = hOn; s.rain.checked = rOn; ioSetupFilled = true; }
+  menuSum("io", hOn && rOn ? "both" : hOn ? "heater" : rOn ? "rain" : "none");
   if (!hOn && !rOn) return;
   for (const el of document.querySelectorAll("#ioCard .ioh")) el.hidden = !hOn;
   for (const el of document.querySelectorAll("#ioCard .ior")) el.hidden = !rOn;
@@ -2210,6 +2256,7 @@ async function refresh() {
     $("margin").textContent = e.dew_margin_c == null ? "–" : `${dT(e.dew_margin_c).toFixed(1)} ${TU()}`;
     $("envAge").textContent = !e.available ? "–" : age(e.age_s) + (e.smoothing_min ? ` · ${e.smoothing_min}-min median` : "");
     if (document.activeElement !== $("smoothSel")) $("smoothSel").value = String(d.smoothing_min ?? 0);
+    menuSum("smooth", d.smoothing_min ? `${d.smoothing_min} min` : "off");
     const w = d.weather || {}, wk = !!w.known;
     const wet = wk && (w.raining || w.snowing) ? (w.snowing ? "snowing" : "raining")
       : wk && w.hours_since_rain != null && (e.dew_risk || e.rh >= 85) ? "wet after rain" : null;
@@ -2386,6 +2433,7 @@ async function loadWifiMenu(withNets) {
             `${st.clients} device${st.clients === 1 ? "" : "s"} connected. The meter's page is at <b>http://${esc(st.hotspot_ip)}:5001</b>.`
     : st.busy ? `${esc(st.busy)}…`
     : st.network ? `On <b>${esc(st.network)}</b>.` : "Not on a network.";
+  menuSum("wifi", own ? `own network · ${st.clients}` : st.network || "–");
   const lj = st.last_join;
   if (lj && Date.now() / 1000 - lj.t < 600) wifiMsg(lj.ok ? `Joined ${lj.ssid}.` : lj.error, !lj.ok);
   $("wifiHot").textContent = own ? "Stop it and rejoin the saved Wi-Fi" : "Start the meter's own network now";
@@ -2433,6 +2481,16 @@ $("wifiHot").onclick = () => {
 };
 
 // ---------------------------------------------------------------- settings menu (the ☰ by the title)
+// ☰ menu: one section open at a time, the last one remembered; a short status beside each title
+function menuSum(k, t) { const el = $("sum_" + k); if (el) el.textContent = t || ""; }
+for (const d of document.querySelectorAll("#menuPanel details.msec")) {
+  d.addEventListener("toggle", () => {
+    if (!d.open) return;
+    for (const o of document.querySelectorAll("#menuPanel details.msec")) if (o !== d) o.open = false;
+  });
+  for (const b of d.querySelectorAll(".mbh .back, .mbh .x")) b.onclick = e => { e.stopPropagation(); d.open = false; };
+}
+
 function menuOpen(open) {
   const m = $("menuPanel");
   m.hidden = !open; $("menuBtn").setAttribute("aria-expanded", String(open));
@@ -2441,6 +2499,7 @@ function menuOpen(open) {
     Object.assign(m.style, narrow ? { position: "fixed", left: "16px", right: "16px", width: "auto", top: `${r.bottom + 6}px` }
                                   : { position: "", left: "", right: "", width: "", top: "" });
     $("ioSetupMsg").textContent = ""; $("smoothMsg").textContent = ""; $("wifiMsg").textContent = "";
+    for (const d of document.querySelectorAll("#menuPanel details.msec")) d.open = false;
     loadWifiMenu(true);
   }
 }
@@ -3691,6 +3750,7 @@ function renderGuide(g) {
   $("phdState").textContent = !g.enabled ? "Off." : !g.connected ? `Not connected${g.error ? `: ${g.error}` : ": trying…"}`
     : `Connected to PHD2${g.version ? " " + g.version : ""}: ${g.guiding ? "guiding" : (g.state || "idle").toLowerCase()}` +
       (g.pixel_scale ? `, ${g.pixel_scale.toFixed(2)}″ per pixel` : ", pixel scale not known yet (RMS in pixels)") + ".";
+  menuSum("phd2", !g.enabled ? "off" : !g.connected ? "not connected" : g.guiding ? "guiding" : "connected");
   const L = g.last;
   $("scGuide").textContent = !g.enabled ? "off (☰ menu)" : !g.connected ? "not connected"
     : !L ? (g.guiding ? "guiding…" : (g.state || "idle").toLowerCase())
@@ -3729,6 +3789,7 @@ function renderNear(n) {
     : now.level === "you" ? `Listening: you're close (${now.you_dbm} dBm).`
     : now.level === "someone" ? "Listening: someone is close to the telescope."
     : `Listening: no one close${now.close ? ` (${now.close} device${now.close > 1 ? "s" : ""} always there, ignored)` : ""}.`;
+  menuSum("near", !n.enabled ? "off" : "on");
   $("scNear").textContent = !n.enabled ? "off (☰ menu)" : !n.scanning ? "–" : now.level === "you" ? `you (${now.you_dbm} dBm)`
     : now.level === "someone" ? "someone close" : "no one close";
 }
