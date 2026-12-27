@@ -66,6 +66,14 @@
     }
     if (p === "/api/motion") return json(adj(frame(d).motion));
     if (p === "/api/io") return json(frame(d).io);
+    if (p === "/api/motion/history") {
+      const hrs = Math.min(72, Math.max(0.1, +q.get("hours") || 6)), now = Date.now() / 1000, since = now - hrs * 3600;
+      const segs = (d.motion_history || []).filter(s => s[1] > since && s[0] < now).map(([a, b, k]) => [Math.max(a, since), Math.min(b, now), k]);
+      const seconds = { slewing: 0, settling: 0, tracking: 0, still: 0 };
+      for (const [a, b, k] of segs) seconds[k] += b - a;
+      for (const k in seconds) seconds[k] = Math.round(seconds[k]);
+      return json({ hours: hrs, segments: segs, seconds, now: segs.length ? segs[segs.length - 1][2] : null });
+    }
     if (p === "/api/history") {
       const h = q.get("hours"), keys = Object.keys(d.history).map(Number);
       const k = keys.reduce((a, b) => Math.abs(b - h) < Math.abs(a - h) ? b : a);
@@ -225,6 +233,10 @@
   .evlist { list-style: none; padding: 0; margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
   .evlist li { padding: 3px 0; border-top: 1px solid var(--line); } .evlist li:first-child { border-top: 0; }
   .evlist time { color: var(--dim); margin-right: 6px; }
+  .actw { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .actw h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
+  .plot.act canvas { height: 150px; cursor: default; } .plot.act.long canvas { height: 200px; }
+  .actleg { font-size: 13px; color: var(--dim); gap: 4px 14px; margin-top: 6px; } .actleg b { color: var(--text); font-weight: 500; }
   #scopeCard { grid-column: 1 / -1; }            /* the 3D view needs the whole row */
   .scgrid { display: grid; gap: 18px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; margin-top: 8px; }
   @media (max-width: 800px) { .scgrid { grid-template-columns: minmax(0, 1fr); } }
@@ -619,6 +631,17 @@
       <h3>Recent slews and bumps</h3>
       <ul class="evlist" id="scEvents"><li style="color:var(--dim)">none yet</li></ul>
       </div>
+      </div>
+      <div class="actw">
+        <h3>Activity
+          <select id="actHours" aria-label="Activity time span"><option value="1">1 h</option><option value="6" selected>6 h</option>
+            <option value="12">12 h</option><option value="24">24 h</option><option value="72">72 h</option>
+            <option value="d31">1 month</option><option value="d92">3 months</option><option value="d183">6 months</option>
+            <option value="d274">9 months</option><option value="d365">12 months</option><option value="d730">24 months</option></select></h3>
+        <div class="plot act" id="actPlot"><canvas id="actChart" aria-label="When the telescope was slewing, settling, tracking or still"></canvas><div class="tip"></div></div>
+        <div class="row actleg" id="actLeg"></div>
+        <p class="hint" id="actNote">Tracking is worked out from the altitude drifting at a sidereal-like rate while the telescope is
+          still, so near the meridian (where the altitude hardly changes) a tracking mount can show as still.</p>
       </div>
       <details><summary>Pointing axis and compass</summary>
         <p class="zen" title="The point straight overhead: right ascension = local sidereal time, declination = latitude, from the GPS position and the board's clock. These are coordinates of date (JNow); if your mount software wants J2000 it lands about 0.3° away, which is fine for this">
@@ -3465,6 +3488,109 @@ $("retSave").onclick = async () => {
 };
 
 $("hours").onchange = loadHistory;
+// ---------------------------------------------------------------- telescope activity timeline
+const ACTS = [["slewing", "Slewing", "--chart"], ["settling", "Settling / wind", "--warn"],
+              ["tracking", "Tracking", "--chart3"], ["still", "Still", "--chart4"]];
+let actData = null, actSeq = 0;
+const fmtSpan = s => { s = Math.round(s); if (s < 60) return `${s} s`; const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
+async function loadActivity() {
+  if ($("scopeCard").hidden) return;
+  const v = $("actHours").value, seq = ++actSeq;
+  try {
+    const d = v.startsWith("d") ? { long: true, days: +v.slice(1), nights: (await api(`/api/trends?nights=${+v.slice(1)}`)).nights }
+                                : { long: false, ...(await api(`/api/motion/history?hours=${v}`)) };
+    if (seq !== actSeq) return;
+    actData = d; drawActivity();
+  } catch (e) { $("actLeg").textContent = `Couldn't load the activity (${e.message}).`; }
+}
+function drawActivity() {
+  const cv = $("actChart"), d = actData;
+  if (!d || !cv.clientWidth) return;
+  $("actPlot").classList.toggle("long", d.long);
+  cv._o = { items: [], tip: it => it.tip }; cv._draw = d.long ? drawActLong : drawActShort; cv._draw(cv); hookHover(cv);
+  const tot = {};
+  if (d.long) for (const n of d.nights) for (const [k, h] of Object.entries(n.activity_hours || {})) tot[k] = (tot[k] || 0) + h * 3600;
+  else Object.assign(tot, d.seconds || {});
+  const any = Object.values(tot).some(v => v > 0);
+  $("actLeg").innerHTML = ACTS.filter(([k]) => !(d.long && k === "still")).map(([k, name, c]) => `<span><span style="color:var(${c})">■</span> ${name}` +
+    (any ? ` <b>${fmtSpan(tot[k] || 0)}</b>` : "") + `</span>`).join("") +
+    (d.long ? `<span>totals over ${d.nights.filter(n => n.activity_hours).length} nights; bars: hours per night</span>` : "");
+}
+function drawActShort(cv) {
+  const d = actData, [g, W, H] = canvasCtx(cv), now = Date.now() / 1000 + clk.off, x0 = now - d.hours * 3600;
+  const L = 96, R = 12, T = 6, B = 24, pw = W - L - R, lh = (H - T - B) / ACTS.length;
+  const X = t => L + (t - x0) / (now - x0) * pw, line = cssv("--line"), dim = cssv("--dim");
+  g.strokeStyle = line; g.fillStyle = dim;
+  for (const t of histTicks(d.hours)(x0, now, pw)) {
+    const x = X(t.x); g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke();
+    const w = g.measureText(t.label).width; g.fillText(t.label, Math.min(Math.max(x - w / 2, L), W - w - 2), H - 6);
+  }
+  const items = [];
+  ACTS.forEach(([k, name, c], i) => {
+    const y = T + i * lh;
+    g.fillStyle = dim; g.fillText(name, 4, y + lh / 2 + 4);
+    g.strokeStyle = line; g.beginPath(); g.moveTo(L, y + lh); g.lineTo(L + pw, y + lh); g.stroke();
+    g.fillStyle = cssv(c);
+    for (const [a, b, kk] of d.segments || []) {
+      if (kk !== k) continue;
+      const xa = Math.max(L, X(a)), xb = Math.min(L + pw, X(b));
+      if (xb < L) continue;
+      g.fillRect(xa, y + 3, Math.max(1.5, xb - xa), lh - 6);
+      items.push({ x: (a + b) / 2, a, b, lane: i, tip: `<b>${name}</b><br>${fmtClock(a)} – ${fmtClock(b)}<br>${fmtSpan(b - a)}` });
+    }
+  });
+  if (!(d.segments || []).length) { g.fillStyle = dim; g.fillText("No accelerometer readings in this span yet.", L + 10, T + 18); }
+  cv._o.items = items;
+  cv._pick = (px, py) => {
+    const lane = Math.floor((py - T) / lh), tv = x0 + (px - L) / pw * (now - x0), slack = 4 / pw * (now - x0);
+    let bi = null, bd = Infinity;
+    items.forEach((it, i) => { if (it.lane !== lane) return;
+      const dd = tv < it.a ? it.a - tv : tv > it.b ? tv - it.b : 0; if (dd <= slack && dd < bd) { bd = dd; bi = i; } });
+    return bi;
+  };
+  if (cv._hi != null && items[cv._hi]) {
+    const it = items[cv._hi]; g.strokeStyle = cssv("--text"); g.lineWidth = 1.5;
+    g.strokeRect(Math.max(L, X(it.a)) - 1, T + it.lane * lh + 2, Math.max(1.5, Math.min(L + pw, X(it.b)) - Math.max(L, X(it.a))) + 2, lh - 4);
+  }
+}
+function drawActLong(cv) {
+  const d = actData, [g, W, H] = canvasCtx(cv), today = Math.floor(Date.now() / 1000 / DAY);
+  const x0 = today - d.days, x1 = today + 0.5, L = 46, R = 12, T = 10, B = 24, pw = W - L - R, ph = H - T - B;
+  const N = d.nights.filter(n => n.activity_hours), BUSY = ACTS.filter(([k]) => k !== "still");   // still fills the day: not stacked
+  const top = Math.max(1, ...N.map(n => BUSY.reduce((a, [k]) => a + (n.activity_hours[k] || 0), 0)));
+  const st = niceStep(top, 4), ymax = Math.ceil(top / st) * st;
+  const X = x => L + (x - x0) / (x1 - x0) * pw, Y = h => T + (1 - h / ymax) * ph, line = cssv("--line"), dim = cssv("--dim");
+  g.strokeStyle = line; g.fillStyle = dim;
+  for (const t of monthTicks(x0, x1, pw)) {
+    const x = X(t.x); g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
+    const w = g.measureText(t.label).width; g.fillText(t.label, Math.min(Math.max(x - w / 2, 2), W - w - 2), H - 6);
+  }
+  for (let h = 0; h <= ymax + 1e-9; h += st) { const y = Y(h); g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke();
+    const s = `${+h.toFixed(2)} h`; g.fillText(s, L - 6 - g.measureText(s).width, y + 4 + (h >= ymax - 1e-9 ? 6 : 0)); }
+  const bw = Math.max(2, pw / (x1 - x0) * 0.7), items = [];
+  for (const n of N) {
+    const x = X(nightX(n.night)); let base = 0;
+    for (const [k, , c] of BUSY) {
+      const h = n.activity_hours[k] || 0; if (!h) continue;
+      g.fillStyle = cssv(c); g.fillRect(x - bw / 2, Y(base + h), bw, Y(base) - Y(base + h)); base += h;
+    }
+    items.push({ x: nightX(n.night), tip: `<b>${n.night}</b> (noon to noon)` +
+      ACTS.map(([k, name]) => n.activity_hours[k] ? `<br>${name} ${fmtSpan(n.activity_hours[k] * 3600)}` : "").join("") });
+  }
+  if (!N.length) { g.fillStyle = dim; g.fillText("No nights with accelerometer readings in this span yet.", L + 10, T + 20); }
+  cv._o.items = items;
+  cv._pick = px => { if (!items.length) return null; const xv = x0 + (px - L) / pw * (x1 - x0);
+    let bi = 0, bd = Infinity; items.forEach((it, i) => { const dd = Math.abs(it.x - xv); if (dd < bd) { bd = dd; bi = i; } });
+    return bd <= Math.max(1, (x1 - x0) / pw * 6) ? bi : null; };
+  if (cv._hi != null && items[cv._hi]) { const x = X(items[cv._hi].x); g.strokeStyle = cssv("--accent"); g.setLineDash([3, 3]);
+    g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke(); g.setLineDash([]); }
+}
+$("actHours").onchange = () => { try { localStorage.setItem("actHours", $("actHours").value); } catch (e) {} loadActivity(); };
+try { const v = localStorage.getItem("actHours"); if (v && [...$("actHours").options].some(o => o.value === v)) $("actHours").value = v; } catch (e) {}
+setInterval(loadActivity, 60000);
+if (window.ResizeObserver) { let aw = 0; new ResizeObserver(() => { const w = $("actChart").clientWidth;
+  if (w && w !== aw) { aw = w; if (actData) drawActivity(); else loadActivity(); } }).observe($("actChart")); }
 window.addEventListener("resize", () => { drawHistory(); redrawTrends(); });
 // redraw once the page is fully shown (a reload restored from cache, or a tab brought back)
 window.addEventListener("pageshow", () => { drawHistory(); redrawTrends(); });
