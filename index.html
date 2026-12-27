@@ -74,7 +74,7 @@
       for (const k in seconds) seconds[k] = Math.round(seconds[k]);
       const flips = (d.motion_flips || []).filter(f => f.t > since && f.t < now);
       const gmin = (d.guide_minutes || []).filter(g => g[0] > since && g[0] < now);
-      const guiding = { ...frame(d).guiding, minutes: gmin };
+      const guiding = { ...frame(d).guiding, minutes: gmin, dithers: (d.dithers || []).filter(x => x.t > since && x.t < now) };
       const nearby = { ...frame(d).nearby, segments: (d.nearby_segments || []).filter(s => s[1] > since && s[0] < now) };
       return json({ hours: hrs, segments: segs, flips, seconds, guiding, nearby, now: segs.length ? segs[segs.length - 1][2] : null });
     }
@@ -705,7 +705,7 @@
           still, so near the meridian (where the altitude hardly changes) a tracking mount can show as still. A dashed line
           (a ◆ on a nightly bar) marks a meridian flip: a slew that ends back at the same altitude (and azimuth, once the
           compass is aligned) with the tube turned upside down about its own axis, as a German equatorial mount does
-          when it changes pier side.</p>
+          when it changes pier side. On the Guiding lane, a white tick and bar is a PHD2 dither and how long it took to settle.</p>
       </div>
       <details><summary>Pointing axis and compass</summary>
         <p class="zen" title="The point straight overhead: right ascension = local sidereal time, declination = latitude, from the GPS position and the board's clock. These are coordinates of date (JNow); if your mount software wants J2000 it lands about 0.3° away, which is fine for this">
@@ -3641,7 +3641,7 @@ function drawActivity() {
   const cv = $("actChart"), d = actData;
   if (!d || !cv.clientWidth) return;
   $("actPlot").classList.toggle("long", d.long);
-  const extra = d.long ? 0 : (((d.guiding || {}).minutes || []).some(m => m[3] !== "slew") ? 1 : 0) + ((d.nearby || {}).enabled ? 1 : 0);
+  const extra = d.long ? 0 : (((d.guiding || {}).minutes || []).some(m => m[3] !== "slew") || ((d.guiding || {}).dithers || []).length ? 1 : 0) + ((d.nearby || {}).enabled ? 1 : 0);
   $("actPlot").classList.toggle("g5", extra === 1); $("actPlot").classList.toggle("g6", extra === 2);
   if (cv._mode !== d.long) { cv._hi = null; $("actPlot").querySelector(".tip").style.display = "none"; cv._mode = d.long; }
   cv._o = { items: [], tip: it => it.tip }; cv._draw = d.long ? drawActLong : drawActShort; cv._draw(cv); hookHover(cv);
@@ -3652,7 +3652,7 @@ function drawActivity() {
   const nflip = d.long ? d.nights.reduce((a, n) => a + (n.meridian_flips || 0), 0) : (d.flips || []).length;
   $("actLeg").innerHTML = ACTS.filter(([k]) => !(d.long && k === "still")).map(([k, name, c]) => `<span><span style="color:var(${c})">■</span> ${name}` +
     (any ? ` <b>${fmtSpan(tot[k] || 0)}</b>` : "") + `</span>`).join("") +
-    `<span><span style="color:var(--text)">┆</span> Meridian flip <b>${nflip}</b></span>` + guideLegend(d) + nearLegend(d) +
+    `<span><span style="color:var(--text)">┆</span> Meridian flip <b>${nflip}</b></span>` + guideLegend(d) + ditherLegend(d) + nearLegend(d) +
     (d.long ? `<span>totals over ${d.nights.filter(n => n.activity_hours).length} nights; bars: hours per night</span>` : "");
 }
 function nearLegend(d) {
@@ -3662,6 +3662,16 @@ function nearLegend(d) {
   else return "";
   return (you || some || (d.nearby || {}).enabled) ? `<span><span style="color:var(--good)">■</span> You close <b>${fmtSpan(you)}</b></span>` +
     `<span><span style="color:${alpha(cssv("--good"), 0.45)}">■</span> Someone close <b>${fmtSpan(some)}</b></span>` : "";
+}
+function ditherLegend(d) {
+  let n = 0, st = [];
+  if (d.long) for (const x of d.nights) { if (x.guiding && x.guiding.dithers) { n += x.guiding.dithers;
+    if (x.guiding.dither_settle_median_s != null) st.push(x.guiding.dither_settle_median_s); } }
+  else for (const di of (d.guiding || {}).dithers || []) { n++; if (di.settle_s != null) st.push(di.settle_s); }
+  if (!n) return "";
+  st.sort((a, b) => a - b);
+  const med = st.length ? st[Math.floor(st.length / 2)] : null;
+  return `<span><span style="color:var(--text)">▌</span> Dithers <b>${n}</b>${med != null ? `, settling ${d.long ? "typically" : "median"} <b>${fmtSpan(med)}</b>` : ""}</span>`;
 }
 function guideLegend(d) {
   let mins = 0, vib = 0, other = 0, hands = 0, near = 0;
@@ -3677,7 +3687,8 @@ function guideLegend(d) {
 function drawActShort(cv) {
   const d = actData, [g, W, H] = canvasCtx(cv), now = Date.now() / 1000 + clk.off, x0 = now - d.hours * 3600;
   const gm = ((d.guiding || {}).minutes || []).filter(m => m[3] !== "slew"), ns = (d.nearby || {}).enabled ? (d.nearby.segments || []) : null;
-  const lanes = ACTS.length + (gm.length ? 1 : 0) + (ns ? 1 : 0);
+  const dith = (d.guiding || {}).dithers || [], gl = gm.length || dith.length;
+  const lanes = ACTS.length + (gl ? 1 : 0) + (ns ? 1 : 0);
   const L = 96, R = 12, T = 6, B = 24, pw = W - L - R, lh = (H - T - B) / lanes;
   const X = t => L + (t - x0) / (now - x0) * pw, line = cssv("--line"), dim = cssv("--dim");
   g.strokeStyle = line; g.fillStyle = dim;
@@ -3700,7 +3711,7 @@ function drawActShort(cv) {
     }
   });
   if (!(d.segments || []).length) { g.fillStyle = dim; g.fillText("No accelerometer readings in this span yet.", L + 10, T + 18); }
-  if (gm.length) {                                  // guiding from PHD2: one block a minute
+  if (gl) {                                         // guiding from PHD2: one block a minute
     const i = ACTS.length, y = T + i * lh, base = d.guiding.baseline;
     g.fillStyle = dim; g.fillText("Guiding", 4, y + lh / 2 + 4);
     const col = { ok: alpha(cssv("--chart3"), 0.35), shaky: alpha(cssv("--chart3"), 0.35), worse: dim, wind: cssv("--bad"), bump: cssv("--bad"), hands: cssv("--chart5"), near: cssv("--chart4") };
@@ -3710,6 +3721,17 @@ function drawActShort(cv) {
       g.fillStyle = col[f] || dim; g.fillRect(xa, y + 3, Math.max(1.5, xb - xa + 0.7), lh - 6);   // overlap: no seams between minutes
       items.push({ x: t, a: t - 30, b: t + 30, lane: i, tip: `<b>Guiding</b> ${fmtClock(t - 30)}<br>${gF(v, u)} RMS` +
         (base != null ? ` (usual ${gF(base, u)})` : "") + `<br>${GFLAG[f] || f}` });
+    }
+    const dc = cssv("--text");                      // dithers: the lock shift, then its settling time
+    for (const di of dith) {
+      const xa = X(di.t), xb = X(di.t + (di.settle_s || 0));
+      if (xb < L || xa > L + pw) continue;
+      g.fillStyle = alpha(dc, 0.8); g.fillRect(Math.max(L, xa), y + 3, Math.max(2, xb - xa), lh - 6);
+      g.beginPath(); g.moveTo(xa - 3.5, y); g.lineTo(xa + 3.5, y); g.lineTo(xa, y + 5); g.fill();
+      items.push({ x: di.t, a: di.t, b: di.t + (di.settle_s || 0), lane: i, dither: true,
+        tip: `<b>Dither</b> ${fmtClock(di.t)}` + (di.px != null ? `<br>moved ${di.as != null ? `${di.as.toFixed(1)}″` : `${di.px.toFixed(1)} px`}` : "") +
+          `<br>${di.settle_s != null ? `settled in ${fmtSpan(di.settle_s)}${di.ok === false ? " (PHD2 gave up: not within its limit)" : ""}`
+                                      : di.ok === false ? "didn't settle (another dither came first)" : di.px == null ? "settle time not logged" : "settling…"}` });
     }
   }
   if (ns) {                                         // people nearby (Bluetooth)
@@ -3740,6 +3762,8 @@ function drawActShort(cv) {
     const lane = Math.floor((py - T) / lh), tv = x0 + (px - L) / pw * (now - x0), slack = 4 / pw * (now - x0);
     const fl = items.findIndex(it => it.flip && Math.abs(it.x - tv) <= slack * 1.5);
     if (fl >= 0) return fl;
+    const di = items.findIndex(it => it.dither && it.lane === lane && tv >= it.a - slack && tv <= it.b + slack);
+    if (di >= 0) return di;
     let bi = null, bd = Infinity;
     items.forEach((it, i) => { if (it.lane !== lane) return;
       const dd = tv < it.a ? it.a - tv : tv > it.b ? tv - it.b : 0; if (dd <= slack && dd < bd) { bd = dd; bi = i; } });
@@ -3777,6 +3801,7 @@ function drawActLong(cv) {
       ACTS.map(([k, name]) => n.activity_hours[k] ? `<br>${name} ${fmtSpan(n.activity_hours[k] * 3600)}` : "").join("") +
       (n.meridian_flips ? `<br>Meridian flip${n.meridian_flips > 1 ? `s: ${n.meridian_flips}` : ""}` : "") +
       (n.guiding ? `<br>Guided ${fmtSpan(n.guiding.minutes * 60)}` + (n.guiding.rms_median_as != null ? `, median ${n.guiding.rms_median_as.toFixed(2)}″ RMS` : "") +
+        (n.guiding.dithers ? `<br>Dithers ${n.guiding.dithers}` + (n.guiding.dither_settle_median_s != null ? `, settling ${fmtSpan(n.guiding.dither_settle_median_s)} median` : "") : "") +
         (n.guiding.vibration_minutes ? `<br><span style="color:var(--bad)">Worse while shaking: ${fmtSpan(n.guiding.vibration_minutes * 60)}</span>` : "") +
         (n.guiding.hands_minutes ? `<br><span style="color:var(--chart5)">Worse while you were at the scope: ${fmtSpan(n.guiding.hands_minutes * 60)}</span>` : "") : "") +
       (n.nearby_minutes ? `<br>People close: you ${fmtSpan(n.nearby_minutes.you * 60)}, someone ${fmtSpan(n.nearby_minutes.someone * 60)}` : "") });
