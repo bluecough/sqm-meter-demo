@@ -73,7 +73,9 @@
       for (const [a, b, k] of segs) seconds[k] += b - a;
       for (const k in seconds) seconds[k] = Math.round(seconds[k]);
       const flips = (d.motion_flips || []).filter(f => f.t > since && f.t < now);
-      return json({ hours: hrs, segments: segs, flips, seconds, now: segs.length ? segs[segs.length - 1][2] : null });
+      const gmin = (d.guide_minutes || []).filter(g => g[0] > since && g[0] < now);
+      const guiding = { ...frame(d).guiding, minutes: gmin };
+      return json({ hours: hrs, segments: segs, flips, seconds, guiding, now: segs.length ? segs[segs.length - 1][2] : null });
     }
     if (p === "/api/history") {
       const h = q.get("hours"), keys = Object.keys(d.history).map(Number);
@@ -236,7 +238,8 @@
   .evlist time { color: var(--dim); margin-right: 6px; }
   .actw { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
   .actw h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
-  .plot.act canvas { height: 150px; cursor: default; } .plot.act.long canvas { height: 200px; }
+  .plot.act canvas { height: 150px; cursor: default; } .plot.act.g5 canvas { height: 184px; } .plot.act.long canvas { height: 200px; }
+  .msec input:not([type]), .msec input[type="number"] { width: 100%; }
   .actleg { font-size: 13px; color: var(--dim); gap: 4px 14px; margin-top: 6px; } .actleg b { color: var(--text); font-weight: 500; }
   #scopeCard { grid-column: 1 / -1; }            /* the 3D view needs the whole row */
   .scgrid { display: grid; gap: 18px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; margin-top: 8px; }
@@ -360,6 +363,21 @@
           point, the dew heater's Auto mode and ASCOM (as AveragePeriod) all use it; the logs keep the raw
           minute averages, so you can change it any time.</p>
         <p id="smoothMsg" class="hint"></p>
+      </section>
+      <section class="msec">
+        <h4>Guiding (PHD2)</h4>
+        <form id="fPhd">
+          <label class="chk"><input type="checkbox" name="enabled"> Read guiding from PHD2</label>
+          <label>Computer running PHD2 <input name="host" placeholder="imaging-pc.local or 192.168.86.50" autocomplete="off" spellcheck="false"></label>
+          <label>Port <input name="port" type="number" min="1" max="65535" value="4400"></label>
+          <button class="primary">Save</button>
+        </form>
+        <p class="hint" id="phdState">–</p>
+        <p class="hint">In PHD2, <i>Tools › Enable Server</i> has to be ticked (it is by default), and that computer's
+          firewall has to let the meter in on port 4400. The meter only listens: it never controls PHD2. Each guided
+          minute's RMS is compared with the usual RMS of calm minutes; minutes at least 1.5× worse while the
+          accelerometer felt the telescope shake are marked on the Telescope motion card's Activity chart.</p>
+        <div id="phdMsg"></div>
       </section>
       <section class="msec" id="ioSetup" hidden>
         <h4>Dew heater and rain sensor</h4>
@@ -627,6 +645,7 @@
         <dt title="Slow altitude change while still, from a straight-line fit over up to 15 minutes. Sidereal tracking moves the altitude by up to 15″ a second">Altitude drift</dt><dd id="scDrift">–</dd>
         <dt title="How long the vibration took to die away after slews and knocks">Settle time</dt><dd id="scSettle">–</dd>
         <dt>Bumps, last hour</dt><dd id="scBumps">–</dd>
+        <dt title="Guiding RMS from PHD2 for the last minute, against the usual RMS of calm minutes (set it up in the ☰ menu)">Guiding (PHD2)</dt><dd id="scGuide">–</dd>
         <dt>Sensor</dt><dd id="scSensor">–</dd>
       </dl>
       <h3>Recent slews and bumps</h3>
@@ -2160,7 +2179,7 @@ async function refresh() {
     $("gpsTag").textContent = !g.available ? "no data" : g.fix ? `${g.fix_type} fix` : "searching";
     $("gpsTag").className = "tag " + (g.fix ? "good" : "warn");
     renderLT(d.time, d.location);
-    renderHw(d.hardware); renderCloud(d.cloud, d.environment); renderIo(d.io, d.environment); renderScope(d.motion, s.pointing);
+    renderHw(d.hardware); renderCloud(d.cloud, d.environment); renderIo(d.io, d.environment); renderScope(d.motion, s.pointing); renderGuide(d.guiding);
     if (d.services) $("svc").textContent = `Alpaca :${d.services.alpaca_port} · NMEA tcp :${d.services.nmea_tcp_port}`;
     renderCal(d.calibration);
   } catch (err) {
@@ -3493,6 +3512,36 @@ $("retSave").onclick = async () => {
 };
 
 $("hours").onchange = loadHistory;
+// ---------------------------------------------------------------- guiding from PHD2 (☰ menu, motion card)
+let phdFilled = false;
+const gU = u => u === "px" ? " px" : "″", gF = (v, u) => v == null ? "–" : `${v.toFixed(2)}${gU(u)}`;
+const GFLAG = { wind: "worse while the telescope shook", bump: "worse after a knock", worse: "worse, no shaking felt (seeing, cloud, focus?)",
+                shaky: "the telescope shook, guiding held", ok: "normal", slew: "slewing" };
+function renderGuide(g) {
+  g = g || {};
+  const f = $("fPhd").elements;
+  if (!phdFilled && !$("fPhd").contains(document.activeElement)) {
+    f.enabled.checked = !!g.enabled; f.host.value = g.host || ""; f.port.value = g.port || 4400; phdFilled = true;
+  }
+  $("phdState").textContent = !g.enabled ? "Off." : !g.connected ? `Not connected${g.error ? `: ${g.error}` : ": trying…"}`
+    : `Connected to PHD2${g.version ? " " + g.version : ""}: ${g.guiding ? "guiding" : (g.state || "idle").toLowerCase()}` +
+      (g.pixel_scale ? `, ${g.pixel_scale.toFixed(2)}″ per pixel` : ", pixel scale not known yet (RMS in pixels)") + ".";
+  const L = g.last;
+  $("scGuide").textContent = !g.enabled ? "off (☰ menu)" : !g.connected ? "not connected"
+    : !L ? (g.guiding ? "guiding…" : (g.state || "idle").toLowerCase())
+    : `${gF(L.rms, L.unit)} RMS` + (g.baseline != null ? ` · usual ${gF(g.baseline, L.unit)}` : "") +
+      (L.flag === "wind" || L.flag === "bump" || L.flag === "worse" ? ` · ${GFLAG[L.flag]}` : "");
+  $("scGuide").style.color = L && (L.flag === "wind" || L.flag === "bump") ? "var(--bad)" : "";
+}
+$("fPhd").onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target.elements, m = $("phdMsg");
+  try {
+    await api("/api/settings/phd2", { enabled: f.enabled.checked, host: f.host.value.trim(), port: +f.port.value || 4400 });
+    m.textContent = "Saved."; m.className = "ok"; phdFilled = false; refresh();
+  } catch (e) { m.textContent = e.message; m.className = "err"; }
+};
+
 // ---------------------------------------------------------------- telescope activity timeline
 const ACTS = [["slewing", "Slewing", "--chart"], ["settling", "Settling / wind", "--warn"],
               ["tracking", "Tracking", "--chart3"], ["still", "Still", "--chart4"]];
@@ -3513,6 +3562,7 @@ function drawActivity() {
   const cv = $("actChart"), d = actData;
   if (!d || !cv.clientWidth) return;
   $("actPlot").classList.toggle("long", d.long);
+  $("actPlot").classList.toggle("g5", !d.long && ((d.guiding || {}).minutes || []).some(m => m[3] !== "slew"));
   if (cv._mode !== d.long) { cv._hi = null; $("actPlot").querySelector(".tip").style.display = "none"; cv._mode = d.long; }
   cv._o = { items: [], tip: it => it.tip }; cv._draw = d.long ? drawActLong : drawActShort; cv._draw(cv); hookHover(cv);
   const tot = {};
@@ -3522,12 +3572,20 @@ function drawActivity() {
   const nflip = d.long ? d.nights.reduce((a, n) => a + (n.meridian_flips || 0), 0) : (d.flips || []).length;
   $("actLeg").innerHTML = ACTS.filter(([k]) => !(d.long && k === "still")).map(([k, name, c]) => `<span><span style="color:var(${c})">■</span> ${name}` +
     (any ? ` <b>${fmtSpan(tot[k] || 0)}</b>` : "") + `</span>`).join("") +
-    `<span><span style="color:var(--text)">┆</span> Meridian flip <b>${nflip}</b></span>` +
+    `<span><span style="color:var(--text)">┆</span> Meridian flip <b>${nflip}</b></span>` + guideLegend(d) +
     (d.long ? `<span>totals over ${d.nights.filter(n => n.activity_hours).length} nights; bars: hours per night</span>` : "");
+}
+function guideLegend(d) {
+  let mins = 0, vib = 0, other = 0;
+  if (d.long) for (const n of d.nights) { if (n.guiding) { mins += n.guiding.minutes; vib += n.guiding.vibration_minutes; other += n.guiding.worse_minutes || 0; } }
+  else for (const m of (d.guiding || {}).minutes || []) { if (m[3] !== "slew") mins++; if (m[3] === "wind" || m[3] === "bump") vib++; if (m[3] === "worse") other++; }
+  return mins ? `<span><span style="color:var(--bad)">■</span> Guiding worse while shaking <b>${fmtSpan(vib * 60)}</b> of ${fmtSpan(mins * 60)} guided</span>` +
+    (other ? `<span><span style="color:var(--dim)">■</span> worse, no shaking felt <b>${fmtSpan(other * 60)}</b></span>` : "") : "";
 }
 function drawActShort(cv) {
   const d = actData, [g, W, H] = canvasCtx(cv), now = Date.now() / 1000 + clk.off, x0 = now - d.hours * 3600;
-  const L = 96, R = 12, T = 6, B = 24, pw = W - L - R, lh = (H - T - B) / ACTS.length;
+  const gm = ((d.guiding || {}).minutes || []).filter(m => m[3] !== "slew"), lanes = ACTS.length + (gm.length ? 1 : 0);
+  const L = 96, R = 12, T = 6, B = 24, pw = W - L - R, lh = (H - T - B) / lanes;
   const X = t => L + (t - x0) / (now - x0) * pw, line = cssv("--line"), dim = cssv("--dim");
   g.strokeStyle = line; g.fillStyle = dim;
   for (const t of histTicks(d.hours)(x0, now, pw)) {
@@ -3549,6 +3607,18 @@ function drawActShort(cv) {
     }
   });
   if (!(d.segments || []).length) { g.fillStyle = dim; g.fillText("No accelerometer readings in this span yet.", L + 10, T + 18); }
+  if (gm.length) {                                  // guiding from PHD2: one block a minute
+    const i = ACTS.length, y = T + i * lh, base = d.guiding.baseline;
+    g.fillStyle = dim; g.fillText("Guiding", 4, y + lh / 2 + 4);
+    const col = { ok: alpha(cssv("--chart3"), 0.35), shaky: alpha(cssv("--chart3"), 0.35), worse: dim, wind: cssv("--bad"), bump: cssv("--bad") };
+    for (const [t, v, u, f] of gm) {
+      const xa = Math.max(L, X(t - 30)), xb = Math.min(L + pw, X(t + 30));
+      if (xb < L) continue;
+      g.fillStyle = col[f] || dim; g.fillRect(xa, y + 3, Math.max(1.5, xb - xa + 0.7), lh - 6);   // overlap: no seams between minutes
+      items.push({ x: t, a: t - 30, b: t + 30, lane: i, tip: `<b>Guiding</b> ${fmtClock(t - 30)}<br>${gF(v, u)} RMS` +
+        (base != null ? ` (usual ${gF(base, u)})` : "") + `<br>${GFLAG[f] || f}` });
+    }
+  }
   const txt = cssv("--text");
   for (const f of d.flips || []) {                  // meridian flips: a dashed line across the lanes
     const x = X(f.t); if (x < L || x > L + pw) continue;
@@ -3600,7 +3670,9 @@ function drawActLong(cv) {
       g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x + 3, y); g.lineTo(x, y + 3); g.lineTo(x - 3, y); g.fill(); }
     items.push({ x: nightX(n.night), tip: `<b>${n.night}</b> (noon to noon)` +
       ACTS.map(([k, name]) => n.activity_hours[k] ? `<br>${name} ${fmtSpan(n.activity_hours[k] * 3600)}` : "").join("") +
-      (n.meridian_flips ? `<br>Meridian flip${n.meridian_flips > 1 ? `s: ${n.meridian_flips}` : ""}` : "") });
+      (n.meridian_flips ? `<br>Meridian flip${n.meridian_flips > 1 ? `s: ${n.meridian_flips}` : ""}` : "") +
+      (n.guiding ? `<br>Guided ${fmtSpan(n.guiding.minutes * 60)}` + (n.guiding.rms_median_as != null ? `, median ${n.guiding.rms_median_as.toFixed(2)}″ RMS` : "") +
+        (n.guiding.vibration_minutes ? `<br><span style="color:var(--bad)">Worse while shaking: ${fmtSpan(n.guiding.vibration_minutes * 60)}</span>` : "") : "") });
   }
   if (!N.length) { g.fillStyle = dim; g.fillText("No nights with accelerometer readings in this span yet.", L + 10, T + 20); }
   cv._o.items = items;
