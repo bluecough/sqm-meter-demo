@@ -131,6 +131,18 @@
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
   body.night .seg button[aria-pressed="true"] { background: var(--line); color: var(--text); }   /* no bright red blocks at night */
   #sysBtn { display: inline-flex; align-items: center; gap: 6px; }
+  .menu { position: relative; }
+  #menuBtn { display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px; line-height: 0; }
+  #menuBtn svg rect { fill: currentColor; }
+  .menupanel { left: 0; right: auto; width: min(360px, calc(100vw - 32px)); max-height: calc(100vh - 90px); overflow: auto; }
+  .menupanel h3 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 0 0 8px; letter-spacing: .04em; text-transform: uppercase; }
+  .msec + .msec { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+  .msec h4 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+  .msec label { display: grid; gap: 4px; font-size: 13px; }
+  .msec label.chk { display: flex; gap: 6px; align-items: center; }
+  .msec form { display: grid; gap: 8px; } .msec form button { justify-self: start; }
+  .msec .hint { color: var(--dim); font-size: 12px; margin: 6px 0 0; }
+  .msec .ok { color: var(--good); font-size: 12px; } .msec .err { color: var(--bad); font-size: 12px; }
   .sysmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(330px, calc(100vw - 32px));
              background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px;
              box-shadow: 0 8px 28px rgba(0,0,0,.35); }
@@ -315,6 +327,41 @@
 </script>
 <style>.demo{background:#3b2f0b;color:#f5d98b;font-size:13px;padding:6px max(16px,env(safe-area-inset-left,0px));text-align:center}body.light .demo{background:#fbe8b0;color:#4a3800}body.night .demo{background:#1a0000;color:#c22}</style><div class="demo">Demo with simulated data at a sample location. Buttons that would change the board show a notice instead.</div>
 <header>
+  <div class="menu">
+    <button id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menuPanel" aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true">
+        <rect y="0" width="18" height="2" rx="1"/><rect y="6" width="18" height="2" rx="1"/><rect y="12" width="18" height="2" rx="1"/>
+      </svg></button>
+    <div id="menuPanel" class="sysmenu menupanel" hidden>
+      <h3>Settings</h3>
+      <section class="msec">
+        <h4>Smoothing</h4>
+        <label>Temperature, humidity and pressure
+          <select id="smoothSel">
+            <option value="0">Off: the latest reading</option>
+            <option value="5">5-minute median</option>
+            <option value="15">15-minute median</option>
+            <option value="30">30-minute median</option>
+          </select></label>
+        <p class="hint">Evens out gusts and a sensor that warms in still air. The readings, the charts, the dew
+          point, the dew heater's Auto mode and ASCOM (as AveragePeriod) all use it; the logs keep the raw
+          minute averages, so you can change it any time.</p>
+        <p id="smoothMsg" class="hint"></p>
+      </section>
+      <section class="msec" id="ioSetup" hidden>
+        <h4>Dew heater and rain sensor</h4>
+        <form id="fIoSetup">
+          <label class="chk"><input type="checkbox" name="heater"> A dew heater is connected (J15 / D6)</label>
+          <label class="chk"><input type="checkbox" name="rain"> A rain sensor is connected (J16 / D7)</label>
+          <button class="primary">Save</button>
+        </form>
+        <p class="hint">The board can't tell whether anything is plugged into J15 or J16, so tick what you've
+          connected. Until then the page doesn't show it, the heater output stays off and there's no rain
+          alert; once ticked, it gets a card with its readings and settings.</p>
+        <div id="ioSetupMsg"></div>
+      </section>
+    </div>
+  </div>
   <span id="dot" class="dot"></span>
   <h1>SQM meter</h1>
   <span id="updated" class="tag">connecting…</span>
@@ -408,17 +455,6 @@
         <dt class="baro" hidden title="Change over the last 3 hours">Pressure trend</dt><dd class="baro" id="pTrend" hidden>–</dd>
         <dt>Reading age</dt><dd id="envAge">–</dd>
       </dl>
-      <details id="ioSetup" hidden><summary>Dew heater and rain sensor</summary>
-        <form id="fIoSetup" class="row">
-          <label class="chk"><input type="checkbox" name="heater"> A dew heater is connected (J15 / D6)</label>
-          <label class="chk"><input type="checkbox" name="rain"> A rain sensor is connected (J16 / D7)</label>
-          <button class="primary">Save</button>
-        </form>
-        <p class="hint">The board can't tell whether anything is plugged into J15 or J16, so tick what you've
-          connected. Until then the page doesn't show it, the heater output stays off and there's no rain
-          alert; once ticked, it gets a card with its readings and settings.</p>
-        <div id="ioSetupMsg"></div>
-      </details>
     </div>
     <div class="card">
       <h2>GPS <span id="gpsTag" class="tag">–</span></h2>
@@ -2032,7 +2068,8 @@ async function refresh() {
     $("rh").textContent = e.rh == null ? "–" : `${e.rh.toFixed(1)} %`;
     $("dp").textContent = e.dewpoint_f == null ? "–" : `${toT(e.dewpoint_c).toFixed(1)} ${TU()}`;
     $("margin").textContent = e.dew_margin_c == null ? "–" : `${dT(e.dew_margin_c).toFixed(1)} ${TU()}`;
-    $("envAge").textContent = e.available ? age(e.age_s) : "–";
+    $("envAge").textContent = !e.available ? "–" : age(e.age_s) + (e.smoothing_min ? ` · ${e.smoothing_min}-min median` : "");
+    if (document.activeElement !== $("smoothSel")) $("smoothSel").value = String(d.smoothing_min ?? 0);
     const w = d.weather || {}, wk = !!w.known;
     const wet = wk && (w.raining || w.snowing) ? (w.snowing ? "snowing" : "raining")
       : wk && w.hours_since_rain != null && (e.dew_risk || e.rh >= 85) ? "wet after rain" : null;
@@ -2192,6 +2229,34 @@ $("sysBtn").onclick = e => {
   }
 };
 document.addEventListener("click", e => { if (!e.target.closest(".sys")) { $("sysMenu").hidden = true; $("sysBtn").setAttribute("aria-expanded", "false"); } });
+
+// ---------------------------------------------------------------- settings menu (the ☰ by the title)
+function menuOpen(open) {
+  const m = $("menuPanel");
+  m.hidden = !open; $("menuBtn").setAttribute("aria-expanded", String(open));
+  if (open) {
+    const narrow = window.innerWidth < 640, r = $("menuBtn").getBoundingClientRect();
+    Object.assign(m.style, narrow ? { position: "fixed", left: "16px", right: "16px", width: "auto", top: `${r.bottom + 6}px` }
+                                  : { position: "", left: "", right: "", width: "", top: "" });
+    $("ioSetupMsg").textContent = ""; $("smoothMsg").textContent = "";
+  }
+}
+$("menuBtn").onclick = e => { e.stopPropagation(); menuOpen($("menuPanel").hidden); };
+document.addEventListener("click", e => { if (!e.target.closest(".menu")) menuOpen(false); });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!$("menuPanel").hidden) { menuOpen(false); $("menuBtn").focus(); }
+  if (!$("sysMenu").hidden) { $("sysMenu").hidden = true; $("sysBtn").setAttribute("aria-expanded", "false"); }
+});
+$("smoothSel").onchange = async ev => {
+  const m = $("smoothMsg");
+  try {
+    const r = await api("/api/settings/smoothing", { minutes: +ev.target.value });
+    m.textContent = r.smoothing_min ? `Saved: ${r.smoothing_min}-minute median.` : "Saved: smoothing off.";
+    m.className = "hint ok";
+    refresh(); loadHistory();
+  } catch (e) { m.textContent = e.message; m.className = "hint err"; }
+};
 document.querySelectorAll(".sysacts:not(.btacts) button").forEach(b => b.onclick = () =>
   arm(b, b.dataset.label, b.dataset.act === "/reboot" ? "Click again to reboot" : b.dataset.act === "/stop/app" ? "Click again to stop" : "Click again to confirm", () => runSys(b.dataset.act)));
 async function waitFor(test, timeoutS) {
@@ -2491,7 +2556,8 @@ function drawHistory() {
   if (!lastHist || !$("chart").clientWidth) return;     // not laid out yet: the size watcher draws it
   const long = !!lastHist.long;
   $("histL").textContent = long ? "nightly median, Moon down, mag/arcsec² (left)" : "mag/arcsec² (left)";
-  $("histR").textContent = long ? `daily low–high band and mean, ${TU()} (right)` : `temperature ${TU()} (right)`;
+  const smt = !long && lastHist.smoothing_min ? `, ${lastHist.smoothing_min}-min median` : "";
+  $("histR").textContent = long ? `daily low–high band and mean, ${TU()} (right)` : `temperature ${TU()}${smt} (right)`;
   if (long) drawLong(lastHist); else drawChart(lastHist);
   drawHumPres(lastHist);
 }
@@ -2537,9 +2603,10 @@ function drawHumPres(h) {
       series: [{ pts: en.map(p => [p.t, p.rh]), color: cssv("--chart3"), gap: 300 },
                { axis: "R", pts: pr.map(p => [p.t, pval(p)]), color: cssv("--chart4"), gap: 300 }] });
   }
-  $("hist2L").textContent = long ? "daily humidity low–high band and mean, % (left)" : "humidity % (left)";
+  const smh = !long && h.smoothing_min ? `, ${h.smoothing_min}-min median` : "";
+  $("hist2L").textContent = long ? "daily humidity low–high band and mean, % (left)" : `humidity %${smh} (left)`;
   $("hist2Rw").hidden = !pv.length;
-  $("hist2R").textContent = `${long ? "daily " : ""}${sl ? "sea-level" : "station"} pressure${long ? " low–high band and mean" : ""}, ${pu} (right)`;
+  $("hist2R").textContent = `${long ? "daily " : ""}${sl ? "sea-level" : "station"} pressure${long ? " low–high band and mean" : ""}, ${pu}${smh} (right)`;
 }
 function hRange(v) { const r = niceRange(v, 10); return r && [Math.max(0, r[0]), Math.min(100, r[1])]; }
 function monthTicks(a, b, pw) {
