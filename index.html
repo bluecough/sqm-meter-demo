@@ -72,7 +72,8 @@
       const seconds = { slewing: 0, settling: 0, tracking: 0, still: 0 };
       for (const [a, b, k] of segs) seconds[k] += b - a;
       for (const k in seconds) seconds[k] = Math.round(seconds[k]);
-      return json({ hours: hrs, segments: segs, seconds, now: segs.length ? segs[segs.length - 1][2] : null });
+      const flips = (d.motion_flips || []).filter(f => f.t > since && f.t < now);
+      return json({ hours: hrs, segments: segs, flips, seconds, now: segs.length ? segs[segs.length - 1][2] : null });
     }
     if (p === "/api/history") {
       const h = q.get("hours"), keys = Object.keys(d.history).map(Number);
@@ -641,7 +642,10 @@
         <div class="plot act" id="actPlot"><canvas id="actChart" aria-label="When the telescope was slewing, settling, tracking or still"></canvas><div class="tip"></div></div>
         <div class="row actleg" id="actLeg"></div>
         <p class="hint" id="actNote">Tracking is worked out from the altitude drifting at a sidereal-like rate while the telescope is
-          still, so near the meridian (where the altitude hardly changes) a tracking mount can show as still.</p>
+          still, so near the meridian (where the altitude hardly changes) a tracking mount can show as still. A dashed line
+          (a ◆ on a nightly bar) marks a meridian flip: a slew that ends back at the same altitude (and azimuth, once the
+          compass is aligned) with the tube turned upside down about its own axis, as a German equatorial mount does
+          when it changes pier side.</p>
       </div>
       <details><summary>Pointing axis and compass</summary>
         <p class="zen" title="The point straight overhead: right ascension = local sidereal time, declination = latitude, from the GPS position and the board's clock. These are coordinates of date (JNow); if your mount software wants J2000 it lands about 0.3° away, which is fine for this">
@@ -1349,6 +1353,7 @@ function evText(e) {
   const settle = e.settled ? `settled in ${e.settle_s.toFixed(0)} s` : e.settle_s === null && e.settled === false ? "settling…" : "didn't settle";
   if (e.kind === "bump") return `${t}bump, ${e.peak_mg.toFixed(0)} mg · ${settle}`;
   const az = e.az_from != null && e.az_to != null ? `, az ${e.az_from.toFixed(0)}→${e.az_to.toFixed(0)}°` : "";
+  if (e.flip) return `${t}<b>meridian flip</b> in ${e.duration_s.toFixed(0)} s (alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°) · ${settle}`;
   return `${t}slew ${e.angle_deg.toFixed(0)}° in ${e.duration_s.toFixed(0)} s (alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°${az}) · ${settle}`;
 }
 function renderScope(m, pt) {
@@ -3508,13 +3513,16 @@ function drawActivity() {
   const cv = $("actChart"), d = actData;
   if (!d || !cv.clientWidth) return;
   $("actPlot").classList.toggle("long", d.long);
+  if (cv._mode !== d.long) { cv._hi = null; $("actPlot").querySelector(".tip").style.display = "none"; cv._mode = d.long; }
   cv._o = { items: [], tip: it => it.tip }; cv._draw = d.long ? drawActLong : drawActShort; cv._draw(cv); hookHover(cv);
   const tot = {};
   if (d.long) for (const n of d.nights) for (const [k, h] of Object.entries(n.activity_hours || {})) tot[k] = (tot[k] || 0) + h * 3600;
   else Object.assign(tot, d.seconds || {});
   const any = Object.values(tot).some(v => v > 0);
+  const nflip = d.long ? d.nights.reduce((a, n) => a + (n.meridian_flips || 0), 0) : (d.flips || []).length;
   $("actLeg").innerHTML = ACTS.filter(([k]) => !(d.long && k === "still")).map(([k, name, c]) => `<span><span style="color:var(${c})">■</span> ${name}` +
     (any ? ` <b>${fmtSpan(tot[k] || 0)}</b>` : "") + `</span>`).join("") +
+    `<span><span style="color:var(--text)">┆</span> Meridian flip <b>${nflip}</b></span>` +
     (d.long ? `<span>totals over ${d.nights.filter(n => n.activity_hours).length} nights; bars: hours per night</span>` : "");
 }
 function drawActShort(cv) {
@@ -3541,16 +3549,29 @@ function drawActShort(cv) {
     }
   });
   if (!(d.segments || []).length) { g.fillStyle = dim; g.fillText("No accelerometer readings in this span yet.", L + 10, T + 18); }
+  const txt = cssv("--text");
+  for (const f of d.flips || []) {                  // meridian flips: a dashed line across the lanes
+    const x = X(f.t); if (x < L || x > L + pw) continue;
+    g.strokeStyle = txt; g.setLineDash([3, 3]); g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
+    g.fillStyle = txt; g.beginPath(); g.moveTo(x - 4, T); g.lineTo(x + 4, T); g.lineTo(x, T + 6); g.fill();
+    items.push({ x: f.t, a: f.t, b: f.t, lane: -1, flip: true, tip: `<b>Meridian flip</b><br>${fmtClock(f.t)}` +
+      (f.duration_s != null ? `<br>${fmtSpan(f.duration_s)}, alt ${f.alt_from.toFixed(0)}→${f.alt_to.toFixed(0)}°` : "") +
+      (f.settled ? `<br>settled in ${fmtSpan(f.settle_s)}` : "") +
+      (f.roll_deg != null ? `<br>tube turned ${f.roll_deg.toFixed(0)}° about its axis` : "") });
+  }
   cv._o.items = items;
   cv._pick = (px, py) => {
     const lane = Math.floor((py - T) / lh), tv = x0 + (px - L) / pw * (now - x0), slack = 4 / pw * (now - x0);
+    const fl = items.findIndex(it => it.flip && Math.abs(it.x - tv) <= slack * 1.5);
+    if (fl >= 0) return fl;
     let bi = null, bd = Infinity;
     items.forEach((it, i) => { if (it.lane !== lane) return;
       const dd = tv < it.a ? it.a - tv : tv > it.b ? tv - it.b : 0; if (dd <= slack && dd < bd) { bd = dd; bi = i; } });
     return bi;
   };
   if (cv._hi != null && items[cv._hi]) {
-    const it = items[cv._hi]; g.strokeStyle = cssv("--text"); g.lineWidth = 1.5;
+    const it = items[cv._hi]; if (it.flip) return; g.strokeStyle = cssv("--text"); g.lineWidth = 1.5;
     g.strokeRect(Math.max(L, X(it.a)) - 1, T + it.lane * lh + 2, Math.max(1.5, Math.min(L + pw, X(it.b)) - Math.max(L, X(it.a))) + 2, lh - 4);
   }
 }
@@ -3558,7 +3579,7 @@ function drawActLong(cv) {
   const d = actData, [g, W, H] = canvasCtx(cv), today = Math.floor(Date.now() / 1000 / DAY);
   const x0 = today - d.days, x1 = today + 0.5, L = 46, R = 12, T = 10, B = 24, pw = W - L - R, ph = H - T - B;
   const N = d.nights.filter(n => n.activity_hours), BUSY = ACTS.filter(([k]) => k !== "still");   // still fills the day: not stacked
-  const top = Math.max(1, ...N.map(n => BUSY.reduce((a, [k]) => a + (n.activity_hours[k] || 0), 0)));
+  const top = Math.max(1, ...N.map(n => BUSY.reduce((a, [k]) => a + (n.activity_hours[k] || 0), 0))) * 1.06;   // room for the flip marks
   const st = niceStep(top, 4), ymax = Math.ceil(top / st) * st;
   const X = x => L + (x - x0) / (x1 - x0) * pw, Y = h => T + (1 - h / ymax) * ph, line = cssv("--line"), dim = cssv("--dim");
   g.strokeStyle = line; g.fillStyle = dim;
@@ -3575,8 +3596,11 @@ function drawActLong(cv) {
       const h = n.activity_hours[k] || 0; if (!h) continue;
       g.fillStyle = cssv(c); g.fillRect(x - bw / 2, Y(base + h), bw, Y(base) - Y(base + h)); base += h;
     }
+    if (n.meridian_flips) { g.fillStyle = cssv("--text"); const y = Y(base) - 5;
+      g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x + 3, y); g.lineTo(x, y + 3); g.lineTo(x - 3, y); g.fill(); }
     items.push({ x: nightX(n.night), tip: `<b>${n.night}</b> (noon to noon)` +
-      ACTS.map(([k, name]) => n.activity_hours[k] ? `<br>${name} ${fmtSpan(n.activity_hours[k] * 3600)}` : "").join("") });
+      ACTS.map(([k, name]) => n.activity_hours[k] ? `<br>${name} ${fmtSpan(n.activity_hours[k] * 3600)}` : "").join("") +
+      (n.meridian_flips ? `<br>Meridian flip${n.meridian_flips > 1 ? `s: ${n.meridian_flips}` : ""}` : "") });
   }
   if (!N.length) { g.fillStyle = dim; g.fillText("No nights with accelerometer readings in this span yet.", L + 10, T + 20); }
   cv._o.items = items;
