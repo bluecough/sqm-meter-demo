@@ -174,7 +174,7 @@
   button { cursor: pointer; } button:hover { border-color: var(--accent); }
   button.primary { border-color: var(--accent); }
   button.danger:hover { border-color: var(--bad); color: var(--bad); }
-  main { max-width: 1360px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
   .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
   .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim);
@@ -239,11 +239,11 @@
   .addon h3 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 12px 0 4px; letter-spacing: .04em; }
   .evlist { list-style: none; padding: 0; margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
   .evlist li { padding: 3px 0; border-top: 1px solid var(--line); } .evlist li:first-child { border-top: 0; }
-  @media (min-width: 1000px) {     /* one line each on a wide screen; the full text is in the tooltip */
-    .evlist li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  }
+  .evlist li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 8px; align-items: baseline; }
+  .evlist .ew { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* one line; full text in the tooltip */
+  .evlist .es { color: var(--dim); white-space: nowrap; }
+  @media (max-width: 1020px) { .evlist .ew { white-space: normal; } }   /* narrow: wrap rather than cut */
   .evlist time { color: var(--dim); margin-right: 6px; }
-  .evw { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
   h3.evh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   h3.evh select { font-size: 12px; padding: 2px 6px; text-transform: none; letter-spacing: 0; }
   .actw { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -347,7 +347,7 @@
   .card.fold.collapsed > :not(h2) { display: none; }
   .card.fold.collapsed h2 { margin: 0; }
   .card.fold.collapsed h2 select { display: none; }
-  .foot { max-width: 1360px; margin: 0 auto; padding: 0 16px 28px; }
+  .foot { max-width: 1100px; margin: 0 auto; padding: 0 16px 28px; }
   .foot p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
   .foot b { font-weight: 600; }
   #preview code { color: var(--text); }
@@ -693,12 +693,10 @@
         <dt title="Guiding RMS from PHD2 for the last minute, against the usual RMS of calm minutes (set it up in the ☰ menu)">Guiding (PHD2)</dt><dd id="scGuide">–</dd>
         <dt>Sensor</dt><dd id="scSensor">–</dd>
       </dl>
-      </div>
-      </div>
-      <div class="evw">
       <h3 class="evh">Recent slews and bumps
         <select id="evCoords" aria-label="Show slews in"><option value="altaz">Alt / Az</option><option value="radec">RA / Dec</option></select></h3>
       <ul class="evlist" id="scEvents"><li style="color:var(--dim)">none yet</li></ul>
+      </div>
       </div>
       <div class="actw">
         <h3>Activity
@@ -1426,25 +1424,26 @@ function radec(alt, az, t) {                  // degrees, az from north through 
 }
 const fmtRA = h => { const m = Math.round(h * 60) % 1440; return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`; };
 const fmtDec = d => `${d < 0 ? "−" : "+"}${Math.abs(d).toFixed(0)}°`;
-function slewWhere(e) {
+function slewWhere(e) {                      // short, to keep each entry on one line
   const altaz = `alt ${e.alt_from.toFixed(0)}→${e.alt_to.toFixed(0)}°` +
-    (e.az_from != null && e.az_to != null ? `, az ${e.az_from.toFixed(0)}→${e.az_to.toFixed(0)}°` : "");
+    (e.az_from != null && e.az_to != null ? ` az ${e.az_from.toFixed(0)}→${e.az_to.toFixed(0)}°` : "");
   if (evCoords !== "radec") return altaz;
-  if (e.az_from == null || e.az_to == null) return `${altaz}; no RA/Dec until the compass is aligned`;
-  if (clk.lat == null || clk.lon == null) return `${altaz}; RA/Dec needs a location`;
+  if (e.az_from == null || e.az_to == null) return `${altaz} <span title="RA/Dec needs the compass aligned">(no compass)</span>`;
+  if (clk.lat == null || clk.lon == null) return `${altaz} <span title="RA/Dec needs a location">(no location)</span>`;
   const [r0, d0] = radec(e.alt_from, e.az_from, e.t), [r1, d1] = radec(e.alt_to, e.az_to, e.t + e.duration_s);
-  return `RA ${fmtRA(r0)}→${fmtRA(r1)}, Dec ${fmtDec(d0)}→${fmtDec(d1)}`;
+  return `${fmtRA(r0)} ${fmtDec(d0)} → ${fmtRA(r1)} ${fmtDec(d1)}`;
 }
-function evText(e) {
+function evText(e) {                         // time | what | settled, in three columns
   const t = `<time>${fmtClock(e.t)}</time>`;
-  const settle = e.settled ? `settled in ${e.settle_s.toFixed(0)} s` : e.settle_s === null && e.settled === false ? "settling…" : "didn't settle";
+  const settle = e.settled ? `settled ${e.settle_s.toFixed(0)} s` : e.settle_s === null && e.settled === false ? "settling…" : "didn't settle";
   const who = e.person ? ` · ${NEARW[e.person]}` : "";
-  if (e.kind === "bump") return `${t}bump, ${e.peak_mg.toFixed(0)} mg · ${settle}${who}`;
-  if (e.kind === "hands") return `${t}<b>at the telescope</b> ${fmtSpan(e.duration_s)}, ${e.knocks} knocks or nudges` +
-    (e.alt_change_deg != null && Math.abs(e.alt_change_deg) >= 0.05 ? ` · altitude moved ${e.alt_change_deg > 0 ? "+" : ""}${e.alt_change_deg.toFixed(2)}°` : "") + who;
+  const row = (what, end) => `${t}<span class="ew">${what}</span><span class="es">${end}</span>`;
+  if (e.kind === "bump") return row(`bump ${e.peak_mg.toFixed(0)} mg${who}`, settle);
+  if (e.kind === "hands") return row(`<b>at the telescope</b> ${fmtSpan(e.duration_s)} · ${e.knocks} knocks` +
+    (e.alt_change_deg != null && Math.abs(e.alt_change_deg) >= 0.05 ? ` · alt ${e.alt_change_deg > 0 ? "+" : ""}${e.alt_change_deg.toFixed(2)}°` : "") + who, "");
   const where = slewWhere(e);
-  if (e.flip) return `${t}<b>meridian flip</b> in ${e.duration_s.toFixed(0)} s (${where}) · ${settle}`;
-  return `${t}slew ${e.angle_deg.toFixed(0)}° in ${e.duration_s.toFixed(0)} s (${where}) · ${settle}`;
+  if (e.flip) return row(`<b>meridian flip</b> ${e.duration_s.toFixed(0)} s · ${where}`, settle);
+  return row(`slew ${e.angle_deg.toFixed(0)}° ${e.duration_s.toFixed(0)} s · ${where}`, settle);
 }
 function renderScope(m, pt) {
   m = m || {};
@@ -1480,7 +1479,8 @@ function renderScope(m, pt) {
   $("scBumps").textContent = m.bumps_1h ?? "–";
   $("scSensor").textContent = `${m.sensor}${m.gyro ? " · gyro" : ""}${m.compass ? " · compass" : ""}${m.axis_set ? " · zenith set" : ""}`;
   const ev = m.events || [];
-  $("scEvents").innerHTML = ev.length ? ev.slice(0, 6).map(e => { const h = evText(e); return `<li title="${h.replace(/<[^>]+>/g, "").replace(/"/g, "&quot;")}">${h}</li>`; }).join("") : '<li style="color:var(--dim)">none yet</li>';
+  $("scEvents").innerHTML = ev.length ? ev.slice(0, 6).map(e => { const h = evText(e);
+    return `<li title="${h.replace(/<\/span><span/g, " · <").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().replace(/"/g, "&quot;")}">${h}</li>`; }).join("") : '<li style="color:var(--dim)">none yet</li>';
   $("scUndo").hidden = !m.can_undo;
   s3update(m);
 }
