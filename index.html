@@ -122,6 +122,7 @@
   .wifi { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dim);
           font-variant-numeric: tabular-nums; cursor: default; }
   .wifi[hidden] { display: none; }
+  #ioCard [hidden] { display: none; }
   .wifi rect { fill: var(--line); } .wifi.good rect.on { fill: var(--good); }
   .wifi.fair rect.on { fill: var(--warn); } .wifi.poor rect.on { fill: var(--bad); }
   .seg { display: inline-flex; } .seg button { border-radius: 0; padding-left: 10px; padding-right: 10px; }
@@ -407,6 +408,17 @@
         <dt class="baro" hidden title="Change over the last 3 hours">Pressure trend</dt><dd class="baro" id="pTrend" hidden>–</dd>
         <dt>Reading age</dt><dd id="envAge">–</dd>
       </dl>
+      <details id="ioSetup" hidden><summary>Dew heater and rain sensor</summary>
+        <form id="fIoSetup" class="row">
+          <label class="chk"><input type="checkbox" name="heater"> A dew heater is connected (J15 / D6)</label>
+          <label class="chk"><input type="checkbox" name="rain"> A rain sensor is connected (J16 / D7)</label>
+          <button class="primary">Save</button>
+        </form>
+        <p class="hint">The board can't tell whether anything is plugged into J15 or J16, so tick what you've
+          connected. Until then the page doesn't show it, the heater output stays off and there's no rain
+          alert; once ticked, it gets a card with its readings and settings.</p>
+        <div id="ioSetupMsg"></div>
+      </details>
     </div>
     <div class="card">
       <h2>GPS <span id="gpsTag" class="tag">–</span></h2>
@@ -453,17 +465,17 @@
       </details>
     </div>
     <div class="card addon" id="ioCard" hidden>
-      <h2>Dew heater &amp; rain <span id="ioTag" class="tag">–</span></h2>
-      <div class="big"><span id="heatPct">–</span><span class="unit">%</span></div>
-      <p class="sub" id="heatSub">dew heater power (D6)</p>
+      <h2><span id="ioTitle">Dew heater &amp; rain</span> <span id="ioTag" class="tag">–</span></h2>
+      <div class="big ioh"><span id="heatPct">–</span><span class="unit">%</span></div>
+      <p class="sub ioh" id="heatSub">dew heater power (D6)</p>
       <dl class="kv">
-        <dt>Heater mode</dt><dd id="heatMode">–</dd>
-        <dt title="Air temperature minus the dew point, from the Modulino Thermo: dew forms as it nears zero">Above the dew point</dt><dd id="heatMargin">–</dd>
-        <dt title="The heater runs in 10-second cycles: on for its share of each cycle">Output now</dt><dd id="heatNow">–</dd>
-        <dt>Rain sensor (D7)</dt><dd id="rainNow">–</dd>
+        <dt class="ioh">Heater mode</dt><dd class="ioh" id="heatMode">–</dd>
+        <dt class="ioh" title="Air temperature minus the dew point, from the Modulino Thermo: dew forms as it nears zero">Above the dew point</dt><dd class="ioh" id="heatMargin">–</dd>
+        <dt class="ioh" title="The heater runs in 10-second cycles: on for its share of each cycle">Output now</dt><dd class="ioh" id="heatNow">–</dd>
+        <dt class="ior">Rain sensor (D7)</dt><dd class="ior" id="rainNow">–</dd>
         <dt>Reading age</dt><dd id="ioAge">–</dd>
       </dl>
-      <details><summary>Heater settings</summary>
+      <details class="ioh"><summary>Heater settings</summary>
         <form id="fHeat" class="row">
           <label>Mode <select name="mode"><option value="off">Off</option><option value="auto">Auto (from the dew point)</option><option value="on">On (fixed power)</option></select></label>
           <label class="hauto">Start within <input name="start_c" type="number" step="0.1" min="0.1" style="width:5em"> <span class="tu">°F</span> of the dew point</label>
@@ -479,9 +491,8 @@
           USB power alone the heater has no supply). The sketch switches it off by itself if the app stops.</p>
         <div id="heatMsg"></div>
       </details>
-      <details><summary>Rain sensor</summary>
+      <details class="ior"><summary>Rain sensor</summary>
         <form id="fRain" class="row">
-          <label class="chk"><input type="checkbox" name="enabled"> A rain sensor is connected (J16 / D7)</label>
           <label class="chk"><input type="checkbox" name="invert"> Its output is low when dry (invert)</label>
           <button class="primary">Save</button>
         </form>
@@ -1196,14 +1207,21 @@ $("cloudDef").onclick = async () => {
   catch (e) { $("cloudMsg").textContent = e.message; $("cloudMsg").className = "err"; }
 };
 
-let heatFilled = false, heatUnit = null, rainFilled = false;
+let heatFilled = false, heatUnit = null, rainFilled = false, ioSetupFilled = false;
 function renderIo(v, e) {
   v = v || {};
-  $("ioCard").hidden = !v.supported;
-  const rain = (v.rain || {}), h = (v.heater || {});
-  $("alRainRow").hidden = !v.supported || !rain.enabled;
+  const rain = (v.rain || {}), h = (v.heater || {}), hOn = !!h.connected, rOn = !!rain.enabled;
+  $("ioSetup").hidden = !v.supported;
+  $("ioCard").hidden = !v.supported || !(hOn || rOn);
+  $("alRainRow").hidden = !v.supported || !rOn;
   if (typeof alPriShow === "function") alPriShow();
   if (!v.supported) return;
+  const s = $("fIoSetup").elements;
+  if (!ioSetupFilled && !$("fIoSetup").contains(document.activeElement)) { s.heater.checked = hOn; s.rain.checked = rOn; ioSetupFilled = true; }
+  if (!hOn && !rOn) return;
+  for (const el of document.querySelectorAll("#ioCard .ioh")) el.hidden = !hOn;
+  for (const el of document.querySelectorAll("#ioCard .ior")) el.hidden = !rOn;
+  $("ioTitle").textContent = hOn && rOn ? "Dew heater & rain" : hOn ? "Dew heater" : "Rain sensor";
   const modeWord = { off: "off", auto: "auto", on: "on" };
   $("heatPct").textContent = v.fresh && h.pct != null ? h.pct : "–";
   const m = e && e.ok && !e.stale ? e.dew_margin_c : null;
@@ -1219,7 +1237,7 @@ function renderIo(v, e) {
     (rain.raining ? "raining" : "dry") + (rain.since ? ` since ${fmtClock(rain.since)}` : "");
   $("ioAge").textContent = v.age_s == null ? "–" : age(v.age_s);
   const wet = rain.enabled && rain.raining, heating = v.fresh && h.pct > 0;
-  $("ioTag").textContent = !v.fresh ? "no recent reading" : wet ? "raining" : heating ? `heating ${h.pct} %` : modeWord[h.mode] === "off" ? "heater off" : "dry";
+  $("ioTag").textContent = !v.fresh ? "no recent reading" : wet ? "raining" : heating ? `heating ${h.pct} %` : hOn && modeWord[h.mode] === "off" ? "heater off" : "dry";
   $("ioTag").className = "tag " + (!v.fresh || wet || h.error ? "warn" : "good");
   const f = $("fHeat").elements;
   if ((!heatFilled || heatUnit !== UNIT) && !$("fHeat").contains(document.activeElement)) {
@@ -1229,7 +1247,7 @@ function renderIo(v, e) {
     heatFilled = true; heatUnit = UNIT; heatModeShow();
   }
   const g = $("fRain").elements;
-  if (!rainFilled && !$("fRain").contains(document.activeElement)) { g.enabled.checked = !!rain.enabled; g.invert.checked = !!rain.invert; rainFilled = true; }
+  if (!rainFilled && !$("fRain").contains(document.activeElement)) { g.invert.checked = !!rain.invert; rainFilled = true; }
 }
 function heatModeShow() {
   const mode = $("fHeat").elements.mode.value;
@@ -1246,11 +1264,21 @@ $("fHeat").onsubmit = async ev => {
     $("heatMsg").textContent = "Saved."; $("heatMsg").className = "ok"; heatFilled = false; refresh();
   } catch (e) { $("heatMsg").textContent = e.message; $("heatMsg").className = "err"; }
 };
+$("fIoSetup").onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target.elements;
+  try {
+    await api("/api/settings/heater", { connected: f.heater.checked });
+    await api("/api/settings/rain", { enabled: f.rain.checked });
+    $("ioSetupMsg").textContent = "Saved."; $("ioSetupMsg").className = "ok";
+    ioSetupFilled = heatFilled = rainFilled = false; refresh();
+  } catch (e) { $("ioSetupMsg").textContent = e.message; $("ioSetupMsg").className = "err"; }
+};
 $("fRain").onsubmit = async ev => {
   ev.preventDefault();
   const f = ev.target.elements;
   try {
-    await api("/api/settings/rain", { enabled: f.enabled.checked, invert: f.invert.checked });
+    await api("/api/settings/rain", { invert: f.invert.checked });
     $("rainMsg").textContent = "Saved."; $("rainMsg").className = "ok"; rainFilled = false; refresh();
   } catch (e) { $("rainMsg").textContent = e.message; $("rainMsg").className = "err"; }
 };
