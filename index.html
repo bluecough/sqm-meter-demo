@@ -856,12 +856,9 @@
           </div>
         </div>
         <ul class="evlist" id="znList" style="margin-top:8px"><li style="color:var(--dim)">none yet</li></ul>
-        <form id="fZoneMark" class="row" style="margin-top:8px">
-          <label>Name <input name="name" placeholder="Camera hits the north leg" style="width:13em" maxlength="40"></label>
-          <label>± <input name="alt_pad" type="number" min="1" max="30" step="1" value="5" style="width:4em"> ° altitude</label>
-          <label>± <input name="az_pad" type="number" min="2" max="90" step="1" value="15" style="width:4em"> ° azimuth</label>
-          <button>Add a zone where it points now</button>
-        </form>
+        <details style="margin-top:6px"><summary class="hint">Type a zone instead</summary>
+          <p class="hint" style="margin:4px 0 0">For a simple rule without moving the telescope, such as below 8° anywhere.
+            Leave the azimuth blank for any azimuth; a typed zone holds on both sides of the pier.</p>
         <form id="fZoneAdd" class="row" style="margin-top:6px">
           <label>Name <input name="name" style="width:9em" maxlength="40"></label>
           <label>Altitude <input name="alt_min" type="number" min="-30" max="90" step="0.5" style="width:4.5em" required> to
@@ -870,6 +867,7 @@
             <input name="az_to" type="number" min="0" max="360" step="1" style="width:4.5em"> ° (blank: any)</label>
           <button>Add</button>
         </form>
+        </details>
         <form id="fSafety" class="row" style="margin-top:6px">
           <label>Margin <input name="zone_margin" type="number" min="0" max="15" step="0.5" style="width:4em"> °</label>
           <label class="chk"><input type="checkbox" name="stale_unsafe"> Unsafe when the motion sensor stops reporting</label>
@@ -2445,8 +2443,6 @@ async function szAct(path, body, done) {
   try { const r = await api(path, body || {}); $("szMsg").textContent = done; $("szMsg").className = "ok"; scopePoll(); return r; }
   catch (e) { $("szMsg").textContent = e.message; $("szMsg").className = "err"; }
 }
-$("fZoneMark").onsubmit = ev => { ev.preventDefault(); const f = ev.target.elements;
-  szAct("/api/motion/zones/mark", { name: f.name.value, alt_pad: +f.alt_pad.value, az_pad: +f.az_pad.value }, "Zone added around where the telescope points."); f.name.value = ""; };
 $("fZoneAdd").onsubmit = ev => { ev.preventDefault(); const f = ev.target.elements;
   const z = { name: f.name.value, alt_min: +f.alt_min.value, alt_max: +f.alt_max.value, az_from: f.az_from.value, az_to: f.az_to.value };
   szAct("/api/motion/zones", { zones: [...((lastMotion && lastMotion.zones) || []), z] }, "Zone added.").then(r => { if (r) ev.target.reset(); }); };
