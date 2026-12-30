@@ -194,6 +194,12 @@
   .sysmsg { font-size: 12px; color: var(--dim); margin: 8px 0 0; white-space: pre-wrap; max-height: 160px; overflow: auto; }
   .sysmsg.err { color: var(--bad); }
   .sysbt { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+  .znwrap { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 8px; }
+  @media (max-width: 760px) { .znwrap { grid-template-columns: 1fr; } }
+  #znMap { width: 100%; max-width: 300px; aspect-ratio: 1; display: block; }
+  .zmbox { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .zmbox h4 { margin: 0 0 6px; font-size: 13px; }
+  .zmbox .row { margin-top: 6px; }
   .updacts { display: grid; gap: 6px; } .updacts button { width: 100%; text-align: left; }
   #updNotes { font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; margin: 6px 0 0; max-height: 180px; overflow: auto; color: var(--text); }
   #updTag { font-size: 11px; padding: 0 6px; } #updTag[hidden] { display: none; }
@@ -822,7 +828,34 @@
           margin of its edge) makes the Alpaca <b>SQM Meter telescope safety</b> monitor unsafe, so N.I.N.A. can stop and park.
           An azimuth range needs the compass learned (and aligned for true north); without one, only the altitude is checked
           and zones with an azimuth are skipped.</p>
-        <ul class="evlist" id="znList"><li style="color:var(--dim)">none yet</li></ul>
+        <div class="znwrap">
+          <div><canvas id="znMap" aria-label="Map of the no-go zones, seen from above with north up"></canvas>
+            <p class="hint" style="margin:4px 0 0">Seen from above, north up: the edge is the horizon, the centre straight
+              up. Red: no-go zones (dashed: mapped on the other side of the pier). Dot: where the telescope points.</p></div>
+          <div class="zmbox" id="zmBox">
+            <h4>Map a zone by slewing</h4>
+            <div id="zmIdle">
+              <p class="hint" style="margin:0">Slew (or push) the telescope to where the camera or filter wheel starts to come
+                close to the pier or a leg, stop, and mark it. Move along the edge and mark again: a few points make a line,
+                and everything below it is a no-go zone. Or mark points all round a region to make that an area.</p>
+              <div class="row"><label>Name <input id="zmName" placeholder="Camera hits the north leg" maxlength="40" style="width:14em"></label>
+                <button type="button" id="zmStart" class="primary">Start mapping</button></div>
+            </div>
+            <div id="zmOn" hidden>
+              <p style="margin:0">Mapping <b id="zmTitle">–</b>: <span id="zmCount">no points yet</span></p>
+              <div class="row"><button type="button" id="zmPoint" class="primary">Mark this point</button>
+                <button type="button" id="zmUndo">Undo last</button></div>
+              <div class="row">
+                <label class="chk"><input type="radio" name="zmShape" value="edge" checked> Unsafe below the marked line</label>
+                <label class="chk"><input type="radio" name="zmShape" value="area"> Unsafe inside the marked points</label>
+              </div>
+              <div class="row"><label class="chk" title="A German equatorial mount reaches the same spot from either side of the pier, and only one may hit: the zone holds only when the tube is turned the way it was while you mapped"><input type="checkbox" id="zmSide" checked> Only on this side of the pier</label></div>
+              <div class="row"><button type="button" id="zmFinish">Finish and save the zone</button>
+                <button type="button" id="zmCancel">Cancel</button></div>
+            </div>
+          </div>
+        </div>
+        <ul class="evlist" id="znList" style="margin-top:8px"><li style="color:var(--dim)">none yet</li></ul>
         <form id="fZoneMark" class="row" style="margin-top:8px">
           <label>Name <input name="name" placeholder="Camera hits the north leg" style="width:13em" maxlength="40"></label>
           <label>± <input name="alt_pad" type="number" min="1" max="30" step="1" value="5" style="width:4em"> ° altitude</label>
@@ -2303,8 +2336,12 @@ function renderSafety(m) {
     : `UNSAFE: ${sf.why}`;
   $("scSafe").style.color = sf.safe === false ? "var(--bad)" : "";
   const zs = m.zones || [];
-  $("znList").innerHTML = zs.length ? zs.map((z, i) => `<li><span>${szEsc(z.name)}</span><span class="ew">altitude ${z.alt_min}° to ${z.alt_max}°` +
-      (z.az_from != null ? `, azimuth ${z.az_from}° to ${z.az_to}°` : ", any azimuth") + `</span>` +
+  const side = z => z.roll == null ? "" : m.roll_deg != null && Math.abs(((m.roll_deg - z.roll + 540) % 360) - 180) > 90
+    ? " · one pier side (not the one it's on now)" : " · one pier side (the one it's on now)";
+  const zDesc = z => z.type === "edge" ? `below a line through ${z.points.length} points, azimuth ${z.az_from}° to ${z.az_to}°${side(z)}`
+    : z.type === "area" ? `inside ${z.points.length} marked points${side(z)}`
+    : `altitude ${z.alt_min}° to ${z.alt_max}°` + (z.az_from != null ? `, azimuth ${z.az_from}° to ${z.az_to}°` : ", any azimuth") + side(z);
+  $("znList").innerHTML = zs.length ? zs.map((z, i) => `<li><span>${szEsc(z.name)}</span><span class="ew">${zDesc(z)}</span>` +
       `<span class="es"><button type="button" class="znDel" data-i="${i}" title="Remove this zone">✕</button></span></li>`).join("")
     : '<li style="color:var(--dim)">none yet</li>';
   if (!szFilled && m.safety_cfg) {
@@ -2326,9 +2363,84 @@ function renderSafety(m) {
   $("vfList").innerHTML = nights.length ? nights.map(n => `<li><time>${fmtDate((n.day * 86400) + 43200)}</time><span class="ew">` +
       [n.ring_hz != null ? `${n.ring_hz} Hz` : null, n.damping_s != null ? `τ ${n.damping_s} s` : null, n.settle_s != null ? `settles ${n.settle_s.toFixed(0)} s` : null].filter(Boolean).join(" · ") +
       `</span><span class="es">${n.n} event${n.n === 1 ? "" : "s"}</span></li>`).join("") : '<li style="color:var(--dim)">after the first slew or knock</li>';
+  const dr = m.zone_draft;
+  $("zmIdle").hidden = !!dr; $("zmOn").hidden = !dr;
+  if (dr) {
+    $("zmTitle").textContent = dr.name;
+    const n = (dr.marks || []).length;
+    $("zmCount").textContent = n ? `${n} point${n === 1 ? "" : "s"}` + (dr.marks.some(p => p[1] == null) ? " (no azimuth: the compass isn't ready, so it becomes 'below the lowest point')" : "") : "no points yet";
+    $("zmPoint").disabled = m.state === "slewing";
+  }
+  drawZoneMap(m);
   $("alTrackRow").hidden = !m.available;
   if (typeof alPriShow === "function") alPriShow();
 }
+// the zone map: seen from above, north up, east right; radius from straight up (centre) to 10 below the horizon
+function drawZoneMap(m) {
+  const cv = $("znMap"), W = cv.clientWidth;
+  if (!W) return;
+  const dpr = window.devicePixelRatio || 1;
+  cv.style.height = W + "px";
+  if (cv.width !== Math.round(W * dpr)) { cv.width = cv.height = Math.round(W * dpr); }
+  const g = cv.getContext("2d"), c = W / 2, R = W / 2 - 16;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, W);
+  const rOf = alt => R * (90 - Math.max(-10, Math.min(90, alt))) / 100;
+  const P = (alt, az) => { const r = rOf(alt), a = az * Math.PI / 180; return [c + r * Math.sin(a), c - r * Math.cos(a)]; };
+  const dim = cssv("--dim"), line = cssv("--line"), bad = cssv("--bad");
+  g.strokeStyle = line; g.lineWidth = 1;
+  for (const alt of [0, 30, 60]) { g.beginPath(); g.arc(c, c, rOf(alt), 0, 2 * Math.PI); g.stroke(); }
+  g.beginPath(); g.arc(c, c, rOf(-10), 0, 2 * Math.PI); g.stroke();
+  g.fillStyle = dim; g.font = "11px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  for (const [t, az] of [["N", 0], ["E", 90], ["S", 180], ["W", 270]]) {
+    const a = az * Math.PI / 180, r = R + 9; g.fillText(t, c + r * Math.sin(a), c - r * Math.cos(a)); }
+  g.fillText("30°", c + 3, c - rOf(30) + 8); g.fillText("60°", c + 3, c - rOf(60) + 8);
+  const roll = m.roll_deg, other = z => z.roll != null && roll != null && Math.abs(((roll - z.roll + 540) % 360) - 180) > 90;
+  const path = pts => { g.beginPath(); pts.forEach(([alt, az], i) => { const [x, y] = P(alt, az); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); };
+  const arcAz = (a0, a1, alt) => { const span = ((a1 - a0) % 360 + 360) % 360, n = Math.max(2, Math.ceil(span / 3)), out = [];
+    for (let k = 0; k <= n; k++) out.push([alt, a0 + span * k / n]); return out; };
+  for (const z of m.zones || []) {
+    let pts;
+    if (z.type === "edge") {
+      const e = [];
+      for (let k = 0; k < z.points.length - 1; k++) {
+        const [a0, h0] = z.points[k], [a1, h1] = z.points[k + 1], span = ((a1 - a0) % 360 + 360) % 360, n = Math.max(1, Math.ceil(span / 3));
+        for (let j = 0; j < n; j++) e.push([h0 + (h1 - h0) * j / n, a0 + span * j / n]);
+      }
+      e.push([z.points[z.points.length - 1][1], z.points[z.points.length - 1][0]]);
+      pts = e.concat(arcAz(z.az_from, z.az_to, -10).reverse());
+    } else if (z.type === "area") {
+      pts = z.points.map(([az, alt]) => [alt, az]);
+    } else if (z.az_from != null) {
+      pts = arcAz(z.az_from, z.az_to, z.alt_max).concat(arcAz(z.az_from, z.az_to, Math.max(-10, z.alt_min)).reverse());
+    } else {
+      g.beginPath(); g.arc(c, c, rOf(Math.max(-10, z.alt_min)), 0, 2 * Math.PI); g.arc(c, c, rOf(z.alt_max), 0, 2 * Math.PI, true);
+    }
+    if (pts) path(pts);
+    const o = other(z);
+    g.fillStyle = alpha(bad, o ? 0.08 : 0.25); g.fill("evenodd");
+    g.strokeStyle = alpha(bad, o ? 0.5 : 0.9); g.setLineDash(o ? [4, 3] : []); g.lineWidth = 1.3; g.stroke(); g.setLineDash([]);
+  }
+  const dr = m.zone_draft;                                     // the zone being mapped
+  if (dr && dr.marks && dr.marks.length) {
+    const mk = dr.marks.filter(p => p[1] != null);
+    g.strokeStyle = cssv("--warn"); g.fillStyle = cssv("--warn"); g.lineWidth = 1.5;
+    g.beginPath(); mk.forEach(([alt, az], i) => { const [x, y] = P(alt, az); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+    for (const [alt, az] of mk) { const [x, y] = P(alt, az); g.beginPath(); g.arc(x, y, 3, 0, 2 * Math.PI); g.fill(); }
+  }
+  const az = m.az_deg ?? m.az_magnetic_deg;                     // where it points now
+  if (!m.stale && m.alt_deg != null) {
+    const safe = !(m.safety && m.safety.safe === false);
+    if (az != null) { const [x, y] = P(m.alt_deg, az); g.fillStyle = safe ? cssv("--accent") : bad;
+      g.beginPath(); g.arc(x, y, 5, 0, 2 * Math.PI); g.fill(); g.strokeStyle = cssv("--bg"); g.lineWidth = 1.5; g.stroke(); }
+    else { g.strokeStyle = safe ? cssv("--accent") : bad; g.setLineDash([3, 3]); g.beginPath(); g.arc(c, c, rOf(m.alt_deg), 0, 2 * Math.PI); g.stroke(); g.setLineDash([]); }
+  }
+}
+$("zmStart").onclick = () => szAct("/api/motion/zones/map", { action: "start", name: $("zmName").value }, "Mapping: slew to the first point, stop, and mark it.");
+$("zmPoint").onclick = () => szAct("/api/motion/zones/map", { action: "point" }, "Point marked.");
+$("zmUndo").onclick = () => szAct("/api/motion/zones/map", { action: "undo" }, "Last point removed.");
+$("zmCancel").onclick = () => szAct("/api/motion/zones/map", { action: "cancel" }, "Mapping cancelled.");
+$("zmFinish").onclick = () => szAct("/api/motion/zones/map", { action: "finish",
+  shape: document.querySelector('input[name="zmShape"]:checked').value, side: $("zmSide").checked }, "Zone saved.").then(r => { if (r) $("zmName").value = ""; });
 async function szAct(path, body, done) {
   try { const r = await api(path, body || {}); $("szMsg").textContent = done; $("szMsg").className = "ok"; scopePoll(); return r; }
   catch (e) { $("szMsg").textContent = e.message; $("szMsg").className = "err"; }
