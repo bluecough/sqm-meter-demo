@@ -194,6 +194,9 @@
   .sysmsg { font-size: 12px; color: var(--dim); margin: 8px 0 0; white-space: pre-wrap; max-height: 160px; overflow: auto; }
   .sysmsg.err { color: var(--bad); }
   .sysbt { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+  .updacts { display: grid; gap: 6px; } .updacts button { width: 100%; text-align: left; }
+  #updNotes { font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; margin: 6px 0 0; max-height: 180px; overflow: auto; color: var(--text); }
+  #updTag { font-size: 11px; padding: 0 6px; } #updTag[hidden] { display: none; }
   .sysbt h3 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 0 0 6px; letter-spacing: .04em; text-transform: uppercase; }
   .banner { margin: 0 16px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--accent);
             background: var(--panel); font-size: 14px; }
@@ -520,7 +523,7 @@
   </div>
   <div class="sys">
     <button id="sysBtn" aria-haspopup="true" aria-expanded="false" title="Restart the app or the board's helper services">
-      <span id="sysDot" class="dot"></span> Restart ▾</button>
+      <span id="sysDot" class="dot"></span> Restart <span id="updTag" class="tag" hidden>update</span> ▾</button>
     <div id="sysMenu" class="sysmenu" hidden>
       <dl class="kv" id="sysState"><dt>Board helper</dt><dd>checking…</dd></dl>
       <div class="sysacts">
@@ -538,6 +541,16 @@
           <button type="button" id="btForget" class="danger">Forget paired computers</button>
         </div>
         <p id="btMsg" class="sysmsg"></p>
+      </div>
+      <div id="sysUpd" class="sysbt" hidden>
+        <h3>Software</h3>
+        <dl class="kv" id="updState"></dl>
+        <div class="updacts">
+          <button type="button" id="updInstall" class="primary" hidden>Install</button>
+          <button type="button" id="updCheck">Check for updates</button>
+        </div>
+        <details id="updNotesBox" hidden><summary class="hint">What's new</summary><pre id="updNotes"></pre></details>
+        <p id="updMsg" class="sysmsg"></p>
       </div>
     </div>
   </div>
@@ -752,9 +765,12 @@
         <dt>Azimuth</dt><dd id="scAz">–</dd>
         <dt title="From the altitude, the aligned azimuth, the location and the time: a rough guide">RA / Dec</dt><dd id="scRaDec">–</dd>
         <dt title="Spread of the acceleration over each second; the still level is three times the sensor's own noise">Vibration</dt><dd id="scVib">–</dd>
-        <dt title="From the gyro (LSM9DS1) or, without one, from the change in tilt">Turn rate</dt><dd id="scRate">–</dd>
+        <dt title="From the gyro (LSM9DS1 or the SQM IMU board) or, without one, from the change in tilt">Turn rate</dt><dd id="scRate">–</dd>
         <dt title="Slow altitude change while still, from a straight-line fit over up to 15 minutes. Sidereal tracking moves the altitude by up to 15″ a second">Altitude drift</dt><dd id="scDrift">–</dd>
         <dt title="How long the vibration took to die away after slews and knocks">Settle time</dt><dd id="scSettle">–</dd>
+        <dt title="After each slew or knock: how fast the telescope rings and how quickly the ringing dies away (the time it takes to fall to about a third), the median of the last 10">Ringing</dt><dd id="scRing">–</dd>
+        <dt title="While tracking, the altitude changes as the sky turns. If it stops changing with no slew (a mount limit, a snagged cable, lost power), this says so, and can send an alert (☰ › Alerts)">Tracking watch</dt><dd id="scWatch">–</dd>
+        <dt title="The Alpaca SafetyMonitor N.I.N.A. can use: unsafe while the telescope points into a no-go zone (set below)">Safety</dt><dd id="scSafe">–</dd>
         <dt>Bumps, last hour</dt><dd id="scBumps">–</dd>
         <dt title="Phones heard close to the telescope by the board's Bluetooth (set it up in the ☰ menu)">People nearby</dt><dd id="scNear">–</dd>
         <dt title="Guiding RMS from PHD2 for the last minute, against the usual RMS of calm minutes (set it up in the ☰ menu)">Guiding (PHD2)</dt><dd id="scGuide">–</dd>
@@ -791,7 +807,7 @@
           <button class="primary">Align</button><button type="button" id="scAlignClear">Clear</button>
         </form>
         <div class="row"><button type="button" id="scCompassReset" class="danger">Forget the compass</button></div>
-        <p class="hint">On the daughter board the LSM9DS1 lies flat, so the meter's view is the pointing axis. If the
+        <p class="hint">On the daughter board the IMU module (LSM9DS1 or the SQM IMU board) lies flat, so the meter's view is the pointing axis. If the
           meter rides on the telescope at an angle, or the accelerometer is a Qwiic board, point the telescope
           straight up and press <i>Set zenith</i>. The compass learns itself while the telescope moves between
           targets; then point at a known object (or read your mount's azimuth) and <i>Align</i> to turn magnetic
@@ -799,6 +815,50 @@
           Sky readings taken while the meter is aimed lower than 75° or moving are marked in the log and left out
           of the night statistics.</p>
         <div id="scMsg"></div>
+      </details>
+      <details id="scSafety"><summary>Safety zones and park check</summary>
+        <h3 class="evh">No-go zones</h3>
+        <p class="hint">Where the camera or filter wheel would hit the pier or a tripod leg. Pointing into one (or within the
+          margin of its edge) makes the Alpaca <b>SQM Meter telescope safety</b> monitor unsafe, so N.I.N.A. can stop and park.
+          An azimuth range needs the compass learned (and aligned for true north); without one, only the altitude is checked
+          and zones with an azimuth are skipped.</p>
+        <ul class="evlist" id="znList"><li style="color:var(--dim)">none yet</li></ul>
+        <form id="fZoneMark" class="row" style="margin-top:8px">
+          <label>Name <input name="name" placeholder="Camera hits the north leg" style="width:13em" maxlength="40"></label>
+          <label>± <input name="alt_pad" type="number" min="1" max="30" step="1" value="5" style="width:4em"> ° altitude</label>
+          <label>± <input name="az_pad" type="number" min="2" max="90" step="1" value="15" style="width:4em"> ° azimuth</label>
+          <button>Add a zone where it points now</button>
+        </form>
+        <form id="fZoneAdd" class="row" style="margin-top:6px">
+          <label>Name <input name="name" style="width:9em" maxlength="40"></label>
+          <label>Altitude <input name="alt_min" type="number" min="-30" max="90" step="0.5" style="width:4.5em" required> to
+            <input name="alt_max" type="number" min="-30" max="90" step="0.5" style="width:4.5em" required> °</label>
+          <label>Azimuth <input name="az_from" type="number" min="0" max="360" step="1" style="width:4.5em"> to
+            <input name="az_to" type="number" min="0" max="360" step="1" style="width:4.5em"> ° (blank: any)</label>
+          <button>Add</button>
+        </form>
+        <form id="fSafety" class="row" style="margin-top:6px">
+          <label>Margin <input name="zone_margin" type="number" min="0" max="15" step="0.5" style="width:4em"> °</label>
+          <label class="chk"><input type="checkbox" name="stale_unsafe"> Unsafe when the motion sensor stops reporting</label>
+          <label class="chk"><input type="checkbox" name="track_unsafe"> Unsafe when tracking stops</label>
+          <button>Save</button>
+        </form>
+        <h3 class="evh">Park check</h3>
+        <p class="hint">Set the mount up carefully once (level tripod, polar-aligned), park it, and save the park position.
+          On later nights, at park, this shows how the setup differs: the altitude (for a mount parked pointing at the pole,
+          that's the polar axis's altitude, against your latitude) and the roll about the tube (the tripod's level side to
+          side). Turn a leg or the altitude bolt until both read 0.00.</p>
+        <dl class="kv" id="pkState"></dl>
+        <div class="row" style="margin-top:6px">
+          <label class="chk"><input type="checkbox" id="pkPole" checked> The park position points at the celestial pole</label>
+          <button type="button" id="pkSave">Save the park position (the telescope is parked now)</button>
+          <button type="button" id="pkClear">Clear</button>
+        </div>
+        <h3 class="evh">Vibration fingerprint</h3>
+        <p class="hint">How the telescope rings after slews and knocks, night by night: compare before and after vibration
+          pads, a lower tripod or a tighter clamp. Lower frequency and a longer die-away usually mean a softer setup.</p>
+        <ul class="evlist" id="vfList"><li style="color:var(--dim)">after the first slew or knock</li></ul>
+        <div id="szMsg"></div>
       </details>
     </div>
     <div class="card lt">
@@ -865,12 +925,18 @@
     <div class="plot hist"><canvas id="chart"></canvas><div class="tip"></div></div>
     <div class="row" style="margin-top:6px;font-size:13px;color:var(--dim)">
       <span><span style="color:var(--chart)">●</span> <span id="histL">mag/arcsec² (left)</span></span>
-      <span><span style="color:var(--chart2)">●</span> <span id="histR">temperature <span class="tu">°F</span> (right)</span></span>
+      <span>shaded: Bortle classes</span>
     </div>
     <div class="plot hist" style="margin-top:14px"><canvas id="chart2"></canvas><div class="tip"></div></div>
     <div class="row" style="margin-top:6px;font-size:13px;color:var(--dim)">
-      <span><span style="color:var(--chart3)">●</span> <span id="hist2L">humidity % (left)</span></span>
-      <span id="hist2Rw" hidden><span style="color:var(--chart4)">●</span> <span id="hist2R">pressure (right)</span></span>
+      <span><span style="color:var(--chart2)">●</span> <span id="hist2T">temperature (left)</span></span>
+      <span id="hist2Dw"><span style="color:var(--chart4)">●</span> <span id="hist2D">dew point (left)</span></span>
+      <span><span style="color:var(--chart3)">●</span> <span id="hist2L">humidity % (right)</span></span>
+    </div>
+    <div class="plot hist" id="presPlot" style="margin-top:14px" hidden><canvas id="chart3"></canvas><div class="tip"></div></div>
+    <div class="row" id="presLeg" style="margin-top:6px;font-size:13px;color:var(--dim)" hidden>
+      <span><span style="color:var(--chart4)">●</span> <span id="hist3L">station pressure (left)</span></span>
+      <span id="hist3Rw" hidden><span style="color:var(--chart5)">●</span> <span id="hist3R">sea-level pressure (right)</span></span>
     </div>
   </section>
 
@@ -1060,6 +1126,8 @@
         sky clear after cloud, or cloud over after clear, during astronomical darkness (after 20 min either way, at most one per half hour)</label>
       <label class="chk" id="alRainRow" hidden><input type="checkbox" name="rain"> Also send one when the rain sensor detects rain
         (at most one per half hour)</label>
+      <label class="chk" id="alTrackRow" hidden><input type="checkbox" name="track"> Also send one when the telescope's tracking
+        stops with no slew (Telescope motion card; at most one per half hour)</label>
       <div class="row alrule">
         <label>Cloud cover at most <input name="max_cloud" type="number" min="0" max="100" step="1" style="width:5em"> %</label>
         <label>for at least <input name="min_hours" type="number" min="0.5" max="12" step="0.5" style="width:5em"> h of astronomical darkness</label>
@@ -1090,6 +1158,7 @@
           <label>Clear-sky forecast <select name="po_priority"><option value="-2">Lowest (no notification)</option><option value="-1">Quiet (no sound)</option><option value="0">Normal</option><option value="1">High (bypasses quiet hours)</option><option value="2">Emergency (repeats until acknowledged)</option></select></label>
           <label class="alsens">Cloud sensor: sky clearing <select name="pri_clearing"><option value="-2">Lowest (no notification)</option><option value="-1">Quiet (no sound)</option><option value="0">Normal</option><option value="1">High (bypasses quiet hours)</option><option value="2">Emergency (repeats until acknowledged)</option></select></label>
           <label class="alsens">Cloud sensor: clouds coming in <select name="pri_clouding"><option value="-2">Lowest (no notification)</option><option value="-1">Quiet (no sound)</option><option value="0">Normal</option><option value="1">High (bypasses quiet hours)</option><option value="2">Emergency (repeats until acknowledged)</option></select></label>
+          <label class="altrack">Tracking stopped <select name="pri_track"><option value="-2">Lowest (no notification)</option><option value="-1">Quiet (no sound)</option><option value="0">Normal</option><option value="1">High (bypasses quiet hours)</option><option value="2">Emergency (repeats until acknowledged)</option></select></label>
           <label class="alrain">Rain detected <select name="pri_rain"><option value="-2">Lowest (no notification)</option><option value="-1">Quiet (no sound)</option><option value="0">Normal</option><option value="1">High (bypasses quiet hours)</option><option value="2">Emergency (repeats until acknowledged)</option></select></label>
         </div>
         <div class="row alemerg" hidden>
@@ -1506,12 +1575,14 @@ function evText(e) {                         // time | what | settled, in three 
   const settle = e.settled ? `settled ${e.settle_s.toFixed(0)} s` : e.settle_s === null && e.settled === false ? "settling…" : "didn't settle";
   const who = e.person ? ` · ${NEARW[e.person]}` : "";
   const row = (what, end) => `${t}<span class="ew">${what}</span><span class="es">${end}</span>`;
-  if (e.kind === "bump") return row(`bump ${e.peak_mg.toFixed(0)} mg${who}`, settle);
+  const ring = e.ring_hz != null || e.damping_s != null ? ` · rang${e.ring_hz != null ? ` ${e.ring_hz} Hz` : ""}${e.damping_s != null ? `, τ ${e.damping_s} s` : ""}` : "";
+  if (e.kind === "tracking_stopped") return row(`<b>tracking stopped</b> at ${e.alt.toFixed(0)}° up${e.az != null ? `, az ${e.az.toFixed(0)}°` : ""}`, "no slew");
+  if (e.kind === "bump") return row(`bump ${e.peak_mg.toFixed(0)} mg${ring}${who}`, settle);
   if (e.kind === "hands") return row(`<b>at the telescope</b> ${fmtSpan(e.duration_s)} · ${e.knocks} knocks` +
     (e.alt_change_deg != null && Math.abs(e.alt_change_deg) >= 0.05 ? ` · alt ${e.alt_change_deg > 0 ? "+" : ""}${e.alt_change_deg.toFixed(2)}°` : "") + who, "");
   const where = slewWhere(e);
-  if (e.flip) return row(`<b>meridian flip</b> ${e.duration_s.toFixed(0)} s · ${where}`, settle);
-  return row(`slew ${e.angle_deg.toFixed(0)}° ${e.duration_s.toFixed(0)} s · ${where}`, settle);
+  if (e.flip) return row(`<b>meridian flip</b> ${e.duration_s.toFixed(0)} s · ${where}${ring}`, settle);
+  return row(`slew ${e.angle_deg.toFixed(0)}° ${e.duration_s.toFixed(0)} s · ${where}${ring}`, settle);
 }
 function renderScope(m, pt) {
   m = m || {};
@@ -1528,7 +1599,7 @@ function renderScope(m, pt) {
   $("scSub").textContent = m.stale ? "–" : m.aimed_at_zenith ? `pointing near the zenith (${m.zenith_distance_deg.toFixed(1)}° off)`
     : `${m.zenith_distance_deg.toFixed(1)}° from the zenith` + (m.state === "settling" && m.settling ? ` · settling for ${m.settling.for_s.toFixed(0)} s after a ${m.settling.cause}` : "");
   const cs = m.compass_state;
-  $("scAz").textContent = !m.compass ? "needs the LSM9DS1's compass"
+  $("scAz").textContent = !m.compass ? "needs a compass (LSM9DS1 or the SQM IMU board)"
     : m.az_deg != null ? `${m.az_deg.toFixed(1)}° (aligned)`
     : m.az_magnetic_deg != null ? `${m.az_magnetic_deg.toFixed(1)}° magnetic` + (cs === "magnetic" ? " · not aligned" : "")
     : cs === "learning" ? `compass learning: ${m.compass_samples} orientation${m.compass_samples === 1 ? "" : "s"} so far`
@@ -1545,6 +1616,7 @@ function renderScope(m, pt) {
   const last = (m.events || []).find(e => e.settled);
   $("scSettle").textContent = last ? `last ${last.settle_s.toFixed(0)} s` + (m.settle_median_s != null ? ` · median ${m.settle_median_s.toFixed(0)} s` : "") : "–";
   $("scBumps").textContent = m.bumps_1h ?? "–";
+  renderSafety(m);
   $("scSensor").textContent = `${m.sensor}${m.gyro ? " · gyro" : ""}${m.compass ? " · compass" : ""}${m.axis_set ? " · zenith set" : ""}`;
   const ev = m.events || [];
   $("scEvents").innerHTML = ev.length ? ev.slice(0, 6).map(e => { const h = evText(e);
@@ -2212,6 +2284,67 @@ async function scopePoll(force) {
   try { renderScope(await api("/api/motion"), lastPointing); } catch (e) {} finally { scopeBusy = false; }
 }
 setInterval(scopePoll, 1000);
+// ---------------------------------------------------------------- safety zones, tracking watch, park check, ringing
+let szFilled = false;
+const sg = v => (v > 0 ? "+" : "") + v.toFixed(2);
+const szEsc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function fmtDate(t) { const d = new Date(t * 1000); return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); }
+function renderSafety(m) {
+  const fp = m.fingerprint, r = fp && fp.recent;
+  $("scRing").textContent = r ? [r.ring_hz != null ? `${r.ring_hz} Hz` : null, r.damping_s != null ? `dies away τ ${r.damping_s} s` : null,
+                                  r.settle_s != null ? `settles ${r.settle_s.toFixed(0)} s` : null].filter(Boolean).join(" · ") + ` (last ${r.n})` : "after the first slew or knock";
+  const w = m.watch || {};
+  $("scWatch").textContent = w.stopped ? `stopped at ${fmtClock(w.stopped.since)}: the altitude should change ${Math.abs(w.stopped.expected_arcsec_s).toFixed(0)}″/s and doesn't`
+    : w.note || "–";
+  $("scWatch").style.color = w.stopped ? "var(--bad)" : "";
+  const sf = m.safety || {};
+  $("scSafe").textContent = !sf.zones && !(m.safety_cfg || {}).track_unsafe ? "no zones set (always safe)"
+    : sf.safe ? `safe${sf.unchecked && sf.unchecked.length ? ` · not checked without a compass: ${sf.unchecked.join(", ")}` : ""}`
+    : `UNSAFE: ${sf.why}`;
+  $("scSafe").style.color = sf.safe === false ? "var(--bad)" : "";
+  const zs = m.zones || [];
+  $("znList").innerHTML = zs.length ? zs.map((z, i) => `<li><span>${szEsc(z.name)}</span><span class="ew">altitude ${z.alt_min}° to ${z.alt_max}°` +
+      (z.az_from != null ? `, azimuth ${z.az_from}° to ${z.az_to}°` : ", any azimuth") + `</span>` +
+      `<span class="es"><button type="button" class="znDel" data-i="${i}" title="Remove this zone">✕</button></span></li>`).join("")
+    : '<li style="color:var(--dim)">none yet</li>';
+  if (!szFilled && m.safety_cfg) {
+    const f = $("fSafety").elements;
+    f.zone_margin.value = m.safety_cfg.zone_margin; f.stale_unsafe.checked = m.safety_cfg.stale_unsafe; f.track_unsafe.checked = m.safety_cfg.track_unsafe;
+    szFilled = true;
+  }
+  const pk = m.park || {}, rows = [];
+  if (!pk.saved) rows.push(["Park position", "not saved yet"]);
+  else if (!pk.at_park) rows.push(["Park position", `saved ${pk.saved_t ? fmtDate(pk.saved_t) : ""}` + (pk.off_deg != null ? ` · the telescope is ${pk.off_deg.toFixed(0)}° away from it` : "")]);
+  else {
+    if (pk.polar_alt_deg != null) rows.push(["Polar axis altitude", `${pk.polar_alt_deg.toFixed(2)}° · latitude ${pk.latitude_deg.toFixed(2)}° · ` +
+      (Math.abs(pk.polar_error_deg) < 0.05 ? "right" : `${pk.polar_error_deg > 0 ? "lower" : "raise"} it ${Math.abs(pk.polar_error_deg).toFixed(2)}°`)]);
+    rows.push(["Altitude against the saved park", `${sg(pk.alt_change_deg)}°`]);
+    rows.push(["Roll (side-to-side level)", pk.roll_change_deg == null ? "can't tell with the tube straight up" : `${sg(pk.roll_change_deg)}°`]);
+  }
+  $("pkState").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  const nights = (fp && fp.nights) || [];
+  $("vfList").innerHTML = nights.length ? nights.map(n => `<li><time>${fmtDate((n.day * 86400) + 43200)}</time><span class="ew">` +
+      [n.ring_hz != null ? `${n.ring_hz} Hz` : null, n.damping_s != null ? `τ ${n.damping_s} s` : null, n.settle_s != null ? `settles ${n.settle_s.toFixed(0)} s` : null].filter(Boolean).join(" · ") +
+      `</span><span class="es">${n.n} event${n.n === 1 ? "" : "s"}</span></li>`).join("") : '<li style="color:var(--dim)">after the first slew or knock</li>';
+  $("alTrackRow").hidden = !m.available;
+  if (typeof alPriShow === "function") alPriShow();
+}
+async function szAct(path, body, done) {
+  try { const r = await api(path, body || {}); $("szMsg").textContent = done; $("szMsg").className = "ok"; scopePoll(); return r; }
+  catch (e) { $("szMsg").textContent = e.message; $("szMsg").className = "err"; }
+}
+$("fZoneMark").onsubmit = ev => { ev.preventDefault(); const f = ev.target.elements;
+  szAct("/api/motion/zones/mark", { name: f.name.value, alt_pad: +f.alt_pad.value, az_pad: +f.az_pad.value }, "Zone added around where the telescope points."); f.name.value = ""; };
+$("fZoneAdd").onsubmit = ev => { ev.preventDefault(); const f = ev.target.elements;
+  const z = { name: f.name.value, alt_min: +f.alt_min.value, alt_max: +f.alt_max.value, az_from: f.az_from.value, az_to: f.az_to.value };
+  szAct("/api/motion/zones", { zones: [...((lastMotion && lastMotion.zones) || []), z] }, "Zone added.").then(r => { if (r) ev.target.reset(); }); };
+$("znList").onclick = ev => { const b = ev.target.closest(".znDel"); if (!b) return;
+  const zs = [...((lastMotion && lastMotion.zones) || [])]; zs.splice(+b.dataset.i, 1);
+  szAct("/api/motion/zones", { zones: zs }, "Zone removed."); };
+$("fSafety").onsubmit = ev => { ev.preventDefault(); const f = ev.target.elements;
+  szAct("/api/motion/safety", { zone_margin: +f.zone_margin.value, stale_unsafe: f.stale_unsafe.checked, track_unsafe: f.track_unsafe.checked }, "Saved."); };
+$("pkSave").onclick = () => szAct("/api/motion/park", { action: "save", pole: $("pkPole").checked }, "Park position saved.");
+$("pkClear").onclick = () => szAct("/api/motion/park", { action: "clear" }, "Park position cleared.");
 async function scAct(path, body, done) {
   try { const r = await api(path, body || {}); $("scMsg").textContent = done; $("scMsg").className = "ok"; refresh(); return r; }
   catch (e) { $("scMsg").textContent = e.message; $("scMsg").className = "err"; }
@@ -2264,7 +2397,7 @@ async function refresh() {
     $("dewTag").className = "tag " + (e.ok && !e.dew_risk && !wet ? "good" : "warn");
     for (const el of document.querySelectorAll(".wx")) el.hidden = !w.enabled;
     const mm = v => TU() === "°F" ? `${(v / 25.4).toFixed(2)} in` : `${v.toFixed(1)} mm`;
-    $("wxNow").textContent = !w.enabled ? "–" : !wk ? (w.error ? `unavailable (${w.error})` : "checking…")
+    $("wxNow").textContent = !w.enabled ? "–" : !wk ? (w.error ? (/^can't reach|answered HTTP/.test(w.error) ? w.error.replace(/^./, c => c.toUpperCase()) : `unavailable (${w.error})`) : "checking…")
       : [w.description[0].toUpperCase() + w.description.slice(1),
          w.raining || w.snowing ? null : w.hours_since_rain != null ? `rain ${w.hours_since_rain < 1 ? "<1" : Math.round(w.hours_since_rain)} h ago` : null,
          `${mm(w.precip_6h_mm)} past 6 h`].filter(Boolean).join(" · ");
@@ -2294,7 +2427,12 @@ async function refresh() {
     $("pTrend").textContent = b.tendency == null ? (b.ok ? "after 3 hours of readings" : "–")
       : (() => { const v = us ? b.tendency_3h_hpa * 0.02953 : b.tendency_3h_hpa, dp = us ? 2 : 1;
                  const t = v.toFixed(dp), z = +t === 0;           // no "-0.00"
-                 return `${b.tendency}, ${z ? (0).toFixed(dp) : (v > 0 ? "+" : "") + t} ${us ? "inHg" : "hPa"} in 3 h`; })();
+                 const hint = /falling very rapidly/.test(b.tendency) ? " · stormy weather likely"
+                   : /falling quickly/.test(b.tendency) ? " · clouds and rain often follow"
+                   : /^falling$/.test(b.tendency) ? " · weather may worsen"
+                   : /rising (quickly|very rapidly)/.test(b.tendency) ? " · clearing, often windy" : "";
+                 return `${b.tendency}, ${z ? (0).toFixed(dp) : (v > 0 ? "+" : "") + t} ${us ? "inHg" : "hPa"} in 3 h${hint}`; })();
+    $("pTrend").style.color = /falling very rapidly/.test(b.tendency || "") ? "var(--bad)" : /falling quickly/.test(b.tendency || "") ? "var(--warn)" : "";
 
 
     const g = d.gps || {};
@@ -2413,7 +2551,7 @@ $("sysBtn").onclick = e => {
     const narrow = window.innerWidth < 640, r = $("sysBtn").getBoundingClientRect();
     Object.assign(m.style, narrow ? { position: "fixed", left: "16px", right: "16px", width: "auto", top: `${r.bottom + 6}px` }
                                   : { position: "", left: "", right: "", width: "", top: "" });
-    loadSys();
+    loadSys(); loadUpd();
   }
 };
 document.addEventListener("click", e => { if (!e.target.closest(".sys")) { $("sysMenu").hidden = true; $("sysBtn").setAttribute("aria-expanded", "false"); } });
@@ -2567,6 +2705,76 @@ async function runSys(act) {
   ctlBusy = false;
 }
 loadSys(); setInterval(() => { if (!ctlBusy) loadSys(); }, 60000);
+
+// Software updates (board helper sqm-update, through :5002): from the public releases repo
+let upd = null;
+function agoText(t) {
+  if (!t) return "never";
+  const m = Math.round((Date.now() / 1000 - t) / 60);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+}
+function updRender(u) {
+  upd = u;
+  const box = $("sysUpd");
+  if (!u || !u.updater) { box.hidden = true; $("updTag").hidden = true; return; }
+  box.hidden = false;
+  const L = u.latest || {}, R = L.release, j = u.job || {};
+  const dev = !/^\d+(\.\d+)*$/.test(u.installed || "");
+  const rows = [["Installed", (u.installed || "unknown") + (dev ? " (your own build)" : "")],
+                ["Newest", R ? R.version + (L.available ? "" : " · up to date") : L.ok === false ? "couldn't check" : "no releases yet"],
+                ["Checked", agoText(L.checked) + (L.ok === false ? " (no internet?)" : "")]];
+  if (u.running) rows.push(["Updating", j.step || "…"]);
+  $("updState").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  const can = !!(L.available && R && u.key && !u.running);
+  $("updInstall").hidden = !can; $("updInstall").dataset.label = can ? `Install ${R.version}` : "Install";
+  if ($("updInstall").dataset.armed !== "1") $("updInstall").textContent = $("updInstall").dataset.label;
+  $("updCheck").disabled = !!u.running;
+  $("updTag").hidden = !(L.available && R);
+  $("updNotesBox").hidden = !(R && R.notes); $("updNotes").textContent = R ? R.notes || "" : "";
+  const m = $("updMsg");
+  if (L.available && !u.key) { m.textContent = "This meter can't install updates yet: run scripts/install-board.sh once to add the release key."; m.className = "sysmsg err"; }
+  else if (!u.running && j.state === "rolled_back") { m.textContent = `${j.version} didn't start, so ${j.previous} was put back:\n${j.error || ""}`; m.className = "sysmsg err"; }
+  else if (!u.running && j.state === "failed") { m.textContent = `The update to ${j.version || "?"} failed:\n${j.error || ""}`; m.className = "sysmsg err"; }
+  else if (!u.running && j.state === "done" && j.finished && Date.now() / 1000 - j.finished < 86400) { m.textContent = `Updated to ${j.version} ${agoText(j.finished)}.`; m.className = "sysmsg"; }
+  else { m.textContent = ""; m.className = "sysmsg"; }
+}
+async function loadUpd() { try { updRender(await ctl("/update")); } catch (e) { updRender(null); } }
+$("updCheck").onclick = async () => {
+  const b = $("updCheck"); b.disabled = true; b.textContent = "Checking…";
+  try { updRender(await ctl("/update/check", true)); }
+  catch (e) { $("updMsg").textContent = e.message; $("updMsg").className = "sysmsg err"; }
+  b.textContent = "Check for updates"; b.disabled = false;
+};
+$("updInstall").onclick = () => arm($("updInstall"), $("updInstall").dataset.label,
+  "Click again: the meter is offline for a few minutes", installUpdate);
+async function installUpdate() {
+  if (ctlBusy) return;
+  ctlBusy = true;
+  const v = upd && upd.latest && upd.latest.release ? upd.latest.release.version : "the update";
+  const t0 = Date.now() / 1000 - 5;
+  try {
+    await ctl("/update/install", true);
+    $("sysMenu").hidden = true;
+    showBanner(`Installing ${v}. The board rebuilds the app, so the meter is offline for a few minutes; this page reloads when it's done. Leave the board powered.`);
+    let last = null;
+    const ok = await waitFor(async () => {
+      let u;
+      try { u = await ctl("/update"); } catch (e) { return false; }      // the helper restarts during the install
+      const j = u.job || {};
+      if (!(j.started >= t0)) return false;                              // this install hasn't written its state yet
+      if (u.running || j.state === "running") {
+        if (j.step !== last) { last = j.step; showBanner(`Installing ${v}: ${last}…`); }
+        return false;
+      }
+      if (j.state === "done") return true;
+      throw new Error("failed");
+    }, 40 * 60);
+    if (ok) location.reload();
+    else { showBanner(""); $("sysMenu").hidden = false; await loadUpd(); }
+  } catch (e) { $("updMsg").textContent = e.message; $("updMsg").className = "sysmsg err"; $("sysMenu").hidden = false; }
+  ctlBusy = false;
+}
+loadUpd(); setInterval(() => { if (!ctlBusy) loadUpd(); }, 10 * 60000);
 
 // Wi-Fi signal (from the board helper; hidden when the helper isn't installed)
 async function loadWifi() {
@@ -2826,57 +3034,112 @@ function drawHistory() {
   if (!lastHist || !$("chart").clientWidth) return;     // not laid out yet: the size watcher draws it
   const long = !!lastHist.long;
   $("histL").textContent = long ? "nightly median, Moon down, mag/arcsec² (left)" : "mag/arcsec² (left)";
-  const smt = !long && lastHist.smoothing_min ? `, ${lastHist.smoothing_min}-min median` : "";
-  $("histR").textContent = long ? `daily low–high band and mean, ${TU()} (right)` : `temperature ${TU()}${smt} (right)`;
   if (long) drawLong(lastHist); else drawChart(lastHist);
   drawHumPres(lastHist);
 }
-// humidity (left) and, once a BMP388 is fitted, pressure (right): sea level when the GPS altitude is known
+// humidity, then (once a BMP388 is fitted) its own pressure chart: station pressure (left), and
+// sea-level pressure (right) when the GPS altitude is known. They differ by a near-constant amount
+// (the altitude), so each gets its own axis and the changes show on both.
+function dewC(t, rh) {          // Magnus, the same constants as the meter (main.py dew_point)
+  if (t == null || rh == null || rh <= 0) return null;
+  const b = 17.62, c = 243.12, g = Math.log(rh / 100) + b * t / (c + t);
+  return c * g / (b - g);
+}
 function drawHumPres(h) {
+  const long = !!h.long, c2 = cssv("--chart2"), c3 = cssv("--chart3"), c4 = cssv("--chart4");
+  const F = c => c == null ? null : toT(c), f1 = v => v.toFixed(long ? 0 : 1);
+  if (long) {
+    const N = h.nights, today = Math.floor(Date.now() / 1000 / DAY);
+    const T = N.filter(n => n.temp_min_c != null), H = N.filter(n => n.rh_mean != null);
+    plot($("chart2"), { x0: today - h.days, x1: today + 0.5, xTicks: monthTicks, items: N.map(n => ({ x: nightX(n.night), n })),
+      empty: T.length || H.length ? null : "No temperature or humidity in this window yet.",
+      tip: it => { const n = it.n; return `<b>${n.night}</b> (noon to noon)` +
+        (n.temp_min_c != null ? `<br>Low ${F(n.temp_min_c).toFixed(0)} ${TU()}, high ${F(n.temp_max_c).toFixed(0)} ${TU()}, mean ${F(n.temp_mean_c).toFixed(1)} ${TU()}` : "<br>No temperature") +
+        (n.rh_mean != null ? `<br>Humidity ${n.rh_min.toFixed(0)}–${n.rh_max.toFixed(0)} %, mean ${n.rh_mean.toFixed(0)} %` : ""); },
+      yl: T.length ? { range: niceRange(T.flatMap(n => [F(n.temp_min_c), F(n.temp_max_c)]), 10), fmt: v => v.toFixed(0), color: c2 } : null,
+      yr: H.length ? { range: hRange(H.flatMap(n => [n.rh_min, n.rh_max])), fmt: v => v.toFixed(0), color: c3 } : null,
+      series: [{ band: true, color: alpha(c2, 0.22), gap: 1.5, pts: T.map(n => [nightX(n.night), F(n.temp_min_c), F(n.temp_max_c)]) },
+               { pts: T.map(n => [nightX(n.night), F(n.temp_mean_c)]), color: c2, width: 1.4, gap: 1.5 },
+               { axis: "R", pts: H.map(n => [nightX(n.night), n.rh_mean]), color: c3, width: 1.2, gap: 1.5 }] });
+  } else {
+    const now = Date.now() / 1000, en = h.environment || [];
+    const pts = en.map(p => ({ t: p.t, tc: p.temp_c, rh: p.rh, dc: dewC(p.temp_c, p.rh) }));
+    const left = pts.flatMap(p => [F(p.tc), F(p.dc)]).filter(v => v != null);
+    plot($("chart2"), { x0: now - h.hours * 3600, x1: now, xTicks: histTicks(h.hours),
+      items: pts.map(p => ({ x: p.t, p })),
+      empty: en.length ? null : "No temperature or humidity in this window yet.",
+      tip: it => { const p = it.p; return `<b>${fmtClock(it.x)}</b>` +
+        (p.tc != null ? `<br>Temperature ${F(p.tc).toFixed(1)} ${TU()}` : "") +
+        (p.dc != null ? `<br>Dew point ${F(p.dc).toFixed(1)} ${TU()}<br>Margin to dew ${(F(p.tc) - F(p.dc)).toFixed(1)} ${TU()}` : "") +
+        (p.rh != null ? `<br>Humidity ${p.rh.toFixed(1)} %` : ""); },
+      yl: left.length ? { range: niceRange(left, 2), fmt: f1, color: c2 } : null,
+      yr: en.length ? { range: hRange(pts.map(p => p.rh)), fmt: v => v.toFixed(0), color: c3 } : null,
+      series: [{ pts: pts.map(p => [p.t, F(p.tc)]), color: c2, gap: 300 },
+               { pts: pts.filter(p => p.dc != null).map(p => [p.t, F(p.dc)]), color: c4, gap: 300 },
+               { axis: "R", pts: pts.map(p => [p.t, p.rh]), color: c3, width: 1.1, gap: 300 }] });
+  }
+  const smh = !long && h.smoothing_min ? `, ${h.smoothing_min}-min median` : "";
+  $("hist2T").textContent = long ? `daily temperature low–high band and mean, ${TU()} (left)` : `temperature ${TU()}${smh} (left)`;
+  $("hist2Dw").hidden = long;
+  $("hist2D").textContent = `dew point ${TU()} (left): the gap to the temperature is the margin to dew`;
+  $("hist2L").textContent = long ? "daily mean humidity, % (right)" : `humidity %${smh} (right)`;
+  drawPressure(h, smh);
+}
+function drawPressure(h, smh) {
   const us = TU() === "°F", P = v => v == null ? null : us ? v * 0.0295300 : v;
   const pu = us ? "inHg" : "hPa", pf = v => us ? v.toFixed(2) : v.toFixed(1), pspan = us ? 0.1 : 3;
   const long = !!h.long;
-  let items, humS, presS, hv, pv, sl, empty;
+  let rows, has, hasSl;
   if (long) {
-    const N = h.nights, today = Math.floor(Date.now() / 1000 / DAY);
-    const H = N.filter(n => n.rh_mean != null), Q = N.filter(n => n.p_mean_hpa != null);
-    sl = Q.length > 0 && Q.every(n => n.slp_mean_hpa != null);
-    const pk = k => n => P(sl ? n["slp" + k] : n["p" + k]);
-    hv = H.flatMap(n => [n.rh_min, n.rh_max]); pv = Q.flatMap(n => [pk("_min_hpa")(n), pk("_max_hpa")(n)]);
-    items = N.map(n => ({ x: nightX(n.night), n }));
-    humS = [{ band: true, color: alpha(cssv("--chart3"), 0.22), gap: 1.5, pts: H.map(n => [nightX(n.night), n.rh_min, n.rh_max]) },
-            { pts: H.map(n => [nightX(n.night), n.rh_mean]), color: cssv("--chart3"), width: 1.4, gap: 1.5 }];
-    presS = Q.length ? [{ axis: "R", band: true, color: alpha(cssv("--chart4"), 0.2), gap: 1.5,
-                          pts: Q.map(n => [nightX(n.night), pk("_min_hpa")(n), pk("_max_hpa")(n)]) },
-                        { axis: "R", pts: Q.map(n => [nightX(n.night), pk("_mean_hpa")(n)]), color: cssv("--chart4"), width: 1.4, gap: 1.5 }] : [];
-    empty = H.length || Q.length ? null : "No humidity in this window yet.";
-    plot($("chart2"), { x0: today - h.days, x1: today + 0.5, xTicks: monthTicks, items, empty,
-      tip: it => { const n = it.n; return `<b>${n.night}</b> (noon to noon)` +
-        (n.rh_mean != null ? `<br>Humidity ${n.rh_min.toFixed(0)}–${n.rh_max.toFixed(0)} %, mean ${n.rh_mean.toFixed(0)} %` : "<br>No humidity") +
-        (n.p_mean_hpa != null ? `<br>Pressure ${pf(pk("_min_hpa")(n))}–${pf(pk("_max_hpa")(n))} ${pu}` : ""); },
-      yl: hv.length ? { range: hRange(hv), fmt: v => v.toFixed(0) } : null,
-      yr: pv.length ? { range: niceRange(pv, pspan), fmt: pf } : null,
-      series: [...humS, ...presS] });
+    rows = h.nights.filter(n => n.p_mean_hpa != null);
+    has = rows.length > 0; hasSl = rows.some(n => n.slp_mean_hpa != null);
   } else {
-    const now = Date.now() / 1000, en = h.environment || [], pr = h.pressure || [];
-    sl = pr.length > 0 && pr.every(p => p.slp != null);
-    const pval = p => P(sl ? p.slp : p.hpa);
-    const Hm = new Map(en.map(p => [Math.round(p.t / 60), p.rh])), Pm = new Map(pr.map(p => [Math.round(p.t / 60), pval(p)]));
-    items = [...new Set([...Hm.keys(), ...Pm.keys()])].sort((a, b) => a - b).map(k => ({ x: k * 60, rh: Hm.get(k), p: Pm.get(k) }));
-    hv = en.map(p => p.rh); pv = pr.map(pval);
-    plot($("chart2"), { x0: now - h.hours * 3600, x1: now, xTicks: histTicks(h.hours), items,
-      empty: en.length || pr.length ? null : "No humidity in this window yet.",
-      tip: it => `<b>${fmtClock(it.x)}</b>` + (it.rh != null ? `<br>Humidity ${it.rh.toFixed(1)} %` : "<br>No humidity") +
-        (it.p != null ? `<br>Pressure ${pf(it.p)} ${pu}` : ""),
-      yl: hv.length ? { range: hRange(hv), fmt: v => v.toFixed(0) } : null,
-      yr: pv.length ? { range: niceRange(pv, pspan), fmt: pf } : null,
-      series: [{ pts: en.map(p => [p.t, p.rh]), color: cssv("--chart3"), gap: 300 },
-               { axis: "R", pts: pr.map(p => [p.t, pval(p)]), color: cssv("--chart4"), gap: 300 }] });
+    rows = h.pressure || [];
+    has = rows.length > 0; hasSl = rows.some(p => p.slp != null);
   }
-  const smh = !long && h.smoothing_min ? `, ${h.smoothing_min}-min median` : "";
-  $("hist2L").textContent = long ? "daily humidity low–high band and mean, % (left)" : `humidity %${smh} (left)`;
-  $("hist2Rw").hidden = !pv.length;
-  $("hist2R").textContent = `${long ? "daily " : ""}${sl ? "sea-level" : "station"} pressure${long ? " low–high band and mean" : ""}, ${pu}${smh} (right)`;
+  $("presPlot").hidden = $("presLeg").hidden = !has;
+  if (!has) return;
+  const ext = vs => vs.filter(v => v != null);
+  // the two lines have the same shape, so on their own axes they'd lie on top of each other: give
+  // station pressure the lower half of the chart and sea-level pressure the upper half
+  const lower = r => r && [r[0], r[0] + 2 * (r[1] - r[0])], upper = r => r && [r[1] - 2 * (r[1] - r[0]), r[1]];
+  const axes = (stV, slV) => slV.length ? [lower(niceRange(stV, pspan)), upper(niceRange(slV, pspan))] : [niceRange(stV, pspan), null];
+  if (long) {
+    const today = Math.floor(Date.now() / 1000 / DAY), N = h.nights, S = rows.filter(n => n.slp_mean_hpa != null);
+    const stV = ext(rows.flatMap(n => [P(n.p_min_hpa), P(n.p_max_hpa)])), slV = ext(S.flatMap(n => [P(n.slp_min_hpa), P(n.slp_max_hpa)]));
+    plot($("chart3"), { x0: today - h.days, x1: today + 0.5, xTicks: monthTicks, items: N.map(n => ({ x: nightX(n.night), n })),
+      tip: it => { const n = it.n; return `<b>${n.night}</b> (noon to noon)` + (n.p_mean_hpa == null ? "<br>No pressure" :
+        `<br>Station ${pf(P(n.p_min_hpa))}–${pf(P(n.p_max_hpa))} ${pu}` +
+        (n.slp_mean_hpa != null ? `<br>Sea level ${pf(P(n.slp_min_hpa))}–${pf(P(n.slp_max_hpa))} ${pu}` : "")); },
+      yl: { range: axes(stV, slV)[0], fmt: pf },
+      yr: slV.length ? { range: axes(stV, slV)[1], fmt: pf } : null,
+      hbands: slV.length ? dialBands("R", P) : null,
+      series: [{ band: true, color: alpha(cssv("--chart4"), 0.2), gap: 1.5, pts: rows.map(n => [nightX(n.night), P(n.p_min_hpa), P(n.p_max_hpa)]) },
+               { pts: rows.map(n => [nightX(n.night), P(n.p_mean_hpa)]), color: cssv("--chart4"), width: 1.4, gap: 1.5 },
+               ...(S.length ? [{ axis: "R", pts: S.map(n => [nightX(n.night), P(n.slp_mean_hpa)]), color: cssv("--chart5"), width: 1.4, gap: 1.5 }] : [])] });
+  } else {
+    const now = Date.now() / 1000, sl = rows.filter(p => p.slp != null);
+    plot($("chart3"), { x0: now - h.hours * 3600, x1: now, xTicks: histTicks(h.hours),
+      items: rows.map(p => ({ x: p.t, st: P(p.hpa), sl: P(p.slp) })),
+      tip: it => `<b>${fmtClock(it.x)}</b><br>Station ${pf(it.st)} ${pu}` + (it.sl != null ? `<br>Sea level ${pf(it.sl)} ${pu}` : ""),
+      yl: { range: axes(rows.map(p => P(p.hpa)), sl.map(p => P(p.slp)))[0], fmt: pf },
+      yr: sl.length ? { range: axes(rows.map(p => P(p.hpa)), sl.map(p => P(p.slp)))[1], fmt: pf } : null,
+      hbands: sl.length ? dialBands("R", P) : null,
+      series: [{ pts: rows.map(p => [p.t, P(p.hpa)]), color: cssv("--chart4"), gap: 300 },
+               ...(sl.length ? [{ axis: "R", pts: sl.map(p => [p.t, P(p.slp)]), color: cssv("--chart5"), gap: 300 }] : [])] });
+  }
+  const what = long ? "daily " : "", band = long ? " low–high band and mean" : "";
+  $("hist3L").textContent = `${what}station pressure${band}, ${pu}${smh} (left)`;
+  $("hist3Rw").hidden = !hasSl;
+  $("hist3R").textContent = `${long ? "daily mean " : ""}sea-level pressure, ${pu}${smh} (right)`;
+}
+// the old barometer dial, read on the sea-level scale (hPa between its marks 965/985/1005/1025/1045):
+// a rough guide only; the trend says more
+function dialBands(axis, P) {
+  return [[null, 975, "Stormy", "--bad"], [975, 995, "Rain", "--chart"], [995, 1015, "Change", "--dim"],
+          [1015, 1035, "Fair", "--good"], [1035, null, "Very dry", "--warn"]]
+    .map(([lo, hi, label, c]) => ({ axis, lo: lo == null ? null : P(lo), hi: hi == null ? null : P(hi),
+                                    label: `${label} (barometer dial)`, color: alpha(cssv(c), 0.07) }));
 }
 function hRange(v) { const r = niceRange(v, 10); return r && [Math.max(0, r[0]), Math.min(100, r[1])]; }
 function monthTicks(a, b, pw) {
@@ -2902,24 +3165,24 @@ function monthTicks(a, b, pw) {
 function drawLong(h) {
   const N = h.nights, today = Math.floor(Date.now() / 1000 / DAY);
   const x0 = today - h.days, x1 = today + 0.5;
-  const T = N.filter(n => n.temp_min_c != null), Q = N.filter(n => n.sqm_moonless_median != null);
-  const F = c => c == null ? null : toT(c);
+  const Q = N.filter(n => n.sqm_moonless_median != null);
   plot($("chart"), {
     x0, x1, xTicks: monthTicks, items: N.map(n => ({ x: nightX(n.night), n })),
     empty: N.length ? null : "No nightly logs in this window yet.",
-    tip: it => { const n = it.n; return `<b>${n.night}</b> (noon to noon)` +
-      (n.temp_min_c != null ? `<br>Low ${F(n.temp_min_c).toFixed(0)} ${TU()}, high ${F(n.temp_max_c).toFixed(0)} ${TU()}, mean ${F(n.temp_mean_c).toFixed(1)} ${TU()}` : "<br>No temperature") +
-      `<br>Sky, Moon down: ${withB(n.sqm_moonless_median)}`; },
-    yl: { range: niceRange(Q.map(n => n.sqm_moonless_median), 0.5), fmt: v => v.toFixed(2) },
-    yr: { range: niceRange(T.flatMap(n => [F(n.temp_min_c), F(n.temp_max_c)]), 10), fmt: v => v.toFixed(0) },
-    series: [
-      { axis: "R", band: true, color: alpha(cssv("--chart2"), 0.22), gap: 1.5,
-        pts: T.map(n => [nightX(n.night), F(n.temp_min_c), F(n.temp_max_c)]) },
-      { axis: "R", pts: T.map(n => [nightX(n.night), F(n.temp_mean_c)]), color: cssv("--chart2"), width: 1.4, gap: 1.5 },
-      { pts: Q.map(n => [nightX(n.night), n.sqm_moonless_median]), color: cssv("--chart"), line: false, dots: true, r: 2 }]
+    tip: it => `<b>${it.n.night}</b> (noon to noon)<br>Sky, Moon down: ${withB(it.n.sqm_moonless_median)}`,
+    yl: Q.length ? { range: niceRange(Q.map(n => n.sqm_moonless_median), 0.5), fmt: v => v.toFixed(2) } : null,
+    hbands: Q.length ? bortleBands() : null,
+    series: [{ pts: Q.map(n => [nightX(n.night), n.sqm_moonless_median]), color: cssv("--chart"), line: false, dots: true, r: 2 }]
   });
 }
 
+// Bortle classes on the mag/arcsec² scale, where the meter's estimate rounds to each class
+const BORTLE_BANDS = [[21.99, null, 1], [21.89, 21.99, 2], [21.69, 21.89, 3], [20.49, 21.69, 4], [19.50, 20.49, 5],
+                      [18.94, 19.50, 6], [18.38, 18.94, 7], [17.00, 18.38, 8], [null, 17.00, 9]];
+function bortleBands() {
+  const c = cssv("--chart");
+  return BORTLE_BANDS.map(([lo, hi, b]) => ({ axis: "L", lo, hi, label: `Bortle ${b}`, color: alpha(c, b % 2 ? 0.08 : 0.03) }));
+}
 function histTicks(hours) {
   const step = hours <= 1 ? 600 : hours <= 12 ? 3600 : hours <= 24 ? 3 * 3600 : 12 * 3600;
   return (a, b) => { const out = [];
@@ -2928,21 +3191,14 @@ function histTicks(hours) {
 }
 function drawChart(h) {
   const now = Date.now() / 1000, t0 = now - h.hours * 3600;
-  const sq = h.sqm.filter(p => p.mpsas != null), en = h.environment;
-  const S = new Map(sq.map(p => [Math.round(p.t / 60), p.mpsas])), E = new Map(en.map(p => [Math.round(p.t / 60), p.temp_c]));
-  const items = [...new Set([...S.keys(), ...E.keys()])].sort((a, b) => a - b)
-    .map(k => ({ x: k * 60, m: S.get(k), tc: E.get(k) }));
-  const temps = en.map(p => toT(p.temp_c));
+  const sq = h.sqm.filter(p => p.mpsas != null);
   plot($("chart"), {
-    x0: t0, x1: now, xTicks: histTicks(h.hours), items,
-    empty: sq.length || en.length ? null : "No data in this window yet.",
-    tip: it => `<b>${fmtClock(it.x)}</b>` +
-      (it.m != null ? `<br>${it.m.toFixed(2)} mag/arcsec²<br>Bortle ${fB(it.m)}` : "<br>No sky reading") +
-      (it.tc != null ? `<br>${toT(it.tc).toFixed(1)} ${TU()}` : ""),
+    x0: t0, x1: now, xTicks: histTicks(h.hours), items: sq.map(p => ({ x: p.t, m: p.mpsas })),
+    empty: sq.length ? null : "No sky readings in this window yet.",
+    tip: it => `<b>${fmtClock(it.x)}</b><br>${it.m.toFixed(2)} mag/arcsec²<br>Bortle ${fB(it.m)}`,
     yl: sq.length ? { range: niceRange(sq.map(p => p.mpsas), 0.5), fmt: v => v.toFixed(2) } : null,
-    yr: temps.length ? { range: niceRange(temps, 1), fmt: v => v.toFixed(1) } : null,
-    series: [{ pts: sq.map(p => [p.t, p.mpsas]), color: cssv("--chart"), gap: 300 },
-             { axis: "R", pts: en.map(p => [p.t, toT(p.temp_c)]), color: cssv("--chart2"), gap: 300 }]
+    hbands: sq.length ? bortleBands() : null,
+    series: [{ pts: sq.map(p => [p.t, p.mpsas]), color: cssv("--chart"), gap: 300 }]
   });
 }
 
@@ -2992,7 +3248,9 @@ $("fDark").onsubmit = async ev => {
   const minutes = +new FormData(ev.target).get("minutes");
   try {                                   // already capped long enough?
     const st = await api(`/api/calibration/dark/status?minutes=${minutes}`);
-    if (st.ok && st.max_gain_readings === st.readings && st.mean_uncal_mpsas >= 22) { await storeDark(minutes); return; }
+    // only when those minutes were steady: a dark sky can read darker than 22 too, and a window
+    // that spans putting the cap on swings far more than a capped sensor does
+    if (st.enough) { await storeDark(minutes); return; }
   } catch (e) { return msg(e.message); }
   const t0 = Date.now(), total = minutes * 60;
   darkRun = { timer: null, t0, enough: false };
@@ -3039,7 +3297,7 @@ const DAY = 86400, M_DEG = 111320, RADS = Math.PI / 180;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Chart colours come from the page's CSS variables. Some browsers now and then hand back empty
 // values just after a reload (the canvases then drew in black); fall back to the same palette.
-const PALETTE = {"dark":{"--bg":"#0b0e14","--panel":"#131824","--line":"#232b3b","--text":"#d9dee8","--dim":"#8691a8","--accent":"#7fb2ff","--good":"#6fd39a","--warn":"#f2b94b","--bad":"#ff7a7a","--chart":"#7fb2ff","--chart2":"#f2b94b","--chart3":"#4fd1c5","--chart4":"#c39bff"},"light":{"--bg":"#f3f5f9","--panel":"#ffffff","--line":"#d6dce6","--text":"#18202c","--dim":"#5a6578","--accent":"#2563eb","--good":"#15803d","--warn":"#b45309","--bad":"#c62828","--chart":"#2563eb","--chart2":"#c2410c","--chart3":"#0f8a7e","--chart4":"#7c3aed"},"night":{"--bg":"#000","--panel":"#0d0000","--line":"#2a0000","--text":"#ff3b30","--dim":"#a3221b","--accent":"#ff3b30","--good":"#ff3b30","--warn":"#ff6a4d","--bad":"#ff8c75","--chart":"#ff3b30","--chart2":"#a3221b","--chart3":"#ff6a4d","--chart4":"#8c1c14"}};
+const PALETTE = {"dark":{"--bg":"#0b0e14","--panel":"#131824","--line":"#232b3b","--text":"#d9dee8","--dim":"#8691a8","--accent":"#7fb2ff","--good":"#6fd39a","--warn":"#f2b94b","--bad":"#ff7a7a","--chart":"#7fb2ff","--chart2":"#f2b94b","--chart3":"#4fd1c5","--chart4":"#c39bff","--chart5":"#ff8fc8"},"light":{"--bg":"#f3f5f9","--panel":"#ffffff","--line":"#d6dce6","--text":"#18202c","--dim":"#5a6578","--accent":"#2563eb","--good":"#15803d","--warn":"#b45309","--bad":"#c62828","--chart":"#2563eb","--chart2":"#c2410c","--chart3":"#0f8a7e","--chart4":"#7c3aed","--chart5":"#be185d"},"night":{"--bg":"#000","--panel":"#0d0000","--line":"#2a0000","--text":"#ff3b30","--dim":"#a3221b","--accent":"#ff3b30","--good":"#ff3b30","--warn":"#ff6a4d","--bad":"#ff8c75","--chart":"#ff3b30","--chart2":"#a3221b","--chart3":"#ff6a4d","--chart4":"#8c1c14","--chart5":"#ffb3a6"}};
 let paletteWarned = false;
 const cssv = n => {
   const v = getComputedStyle(document.body).getPropertyValue(n).trim() || getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -3094,7 +3352,7 @@ function runs(rows, test) {               // consecutive minutes where test(row)
 function plot(cv, o) { cv._o = o; cv._draw = drawPlot; drawPlot(cv); hookHover(cv); }
 function drawPlot(cv) {
   const o = cv._o, [g, W, H] = canvasCtx(cv);
-  const L = 46, R = o.yr ? 46 : 12, T = 10, B = 24, pw = W - L - R, ph = H - T - B;
+  const L = 46, R = o.yr ? (o.yr2 ? 96 : 46) : 12, T = 10, B = 24, pw = W - L - R, ph = H - T - B;
   const X = x => L + (x - o.x0) / ((o.x1 - o.x0) || 1) * pw;
   const line = cssv("--line"), dim = cssv("--dim");
   cv._pick = px => {
@@ -3116,18 +3374,25 @@ function drawPlot(cv) {
   }
   if (o.empty) { g.fillText(o.empty, L + 10, T + 20); return; }
   const Ys = {};
-  for (const [side, ax] of [["L", o.yl], ["R", o.yr]]) {
+  for (const [side, ax] of [["L", o.yl], ["R", o.yr], ["R2", o.yr2]]) {
     if (!ax || !ax.range) continue;
     const [lo, hi] = ax.range, Y = v => T + (1 - (v - lo) / (hi - lo)) * ph; Ys[side] = Y;
-    g.fillStyle = dim;
+    g.fillStyle = ax.color || dim;
     const st = niceStep(hi - lo, 5);
     for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) {
       const y = Y(v), s = ax.fmt(Math.abs(v) < st / 1e6 ? 0 : v);
       if (side === "L") { g.strokeStyle = line; g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); }
-      g.fillText(s, side === "L" ? L - 6 - g.measureText(s).width : L + pw + 6, y + 4);
+      g.fillText(s, side === "L" ? L - 6 - g.measureText(s).width : L + pw + (side === "R2" ? 52 : 6), y + 4);
     }
   }
   g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+  for (const hb of o.hbands || []) {        // {axis, lo, hi, color, label}: a range of values shaded across the chart
+    const Y = Ys[hb.axis || "L"]; if (!Y) continue;
+    const y1 = Math.max(T, Y(hb.hi ?? 1e9)), y0 = Math.min(T + ph, Y(hb.lo ?? -1e9));
+    if (y0 <= y1) continue;
+    g.fillStyle = hb.color; g.fillRect(L, y1, pw, y0 - y1);
+    if (hb.label && y0 - y1 >= 14) { g.fillStyle = dim; g.fillText(hb.label, L + 6, Math.min(y1 + 13, y0 - 3)); }
+  }
   for (const s of o.series) {
     const Y = Ys[s.axis || "L"]; if (!Y) continue;
     g.strokeStyle = g.fillStyle = s.color;
@@ -3572,11 +3837,11 @@ async function loadAlert() {
     fc.map(h => `${alClock(h.t)} ${Math.round(h.cloud)}%`).join(" · ") : "";
   const f = $("fAlert").elements;
   if (!alFilled) {                                // fill the form once; don't overwrite typing
-    for (const k of ["enabled", "mqtt", "tls", "pushover", "sensor", "rain"]) f[k].checked = !!a[k];
+    for (const k of ["enabled", "mqtt", "tls", "pushover", "sensor", "rain", "track"]) f[k].checked = !!a[k];
     for (const k of ["host", "port", "user", "topic", "max_cloud", "min_hours", "after"]) f[k].value = a[k] ?? "";
     f.format.value = a.format;
     for (const k of ["po_priority", "pri_clearing", "pri_clouding"]) f[k].value = String(a[k] ?? 0);
-    f.pri_rain.value = String(a.pri_rain ?? 1);
+    f.pri_rain.value = String(a.pri_rain ?? 1); f.pri_track.value = String(a.pri_track ?? 1);
     f.po_retry_min.value = +((a.po_retry ?? 300) / 60).toFixed(1); f.po_expire_min.value = +((a.po_expire ?? 3600) / 60).toFixed(1);
     alPriShow();
     alFilled = true;
@@ -3587,9 +3852,9 @@ async function loadAlert() {
 }
 async function alSave() {                       // true when saved
   const f = $("fAlert").elements, body = {};
-  for (const k of ["enabled", "mqtt", "tls", "pushover", "sensor", "rain"]) body[k] = f[k].checked;
+  for (const k of ["enabled", "mqtt", "tls", "pushover", "sensor", "rain", "track"]) body[k] = f[k].checked;
   for (const k of ["host", "user", "topic", "after", "format"]) body[k] = f[k].value.trim();
-  for (const k of ["port", "max_cloud", "min_hours", "po_priority", "pri_clearing", "pri_clouding", "pri_rain"]) body[k] = +f[k].value;
+  for (const k of ["port", "max_cloud", "min_hours", "po_priority", "pri_clearing", "pri_clouding", "pri_rain", "pri_track"]) body[k] = +f[k].value;
   body.po_retry = Math.round(+f.po_retry_min.value * 60); body.po_expire = Math.round(+f.po_expire_min.value * 60);
   if (body.po_expire < body.po_retry) return (alMsgSet("Emergency: keep repeating for at least as long as the repeat time."), false);
   for (const k of ["password", "po_token", "po_user"]) if (f[k].value) body[k] = f[k].value;
@@ -3610,10 +3875,12 @@ function alPriShow() {                            // the repeat settings only ma
   for (const el of document.querySelectorAll("#fAlert .alsens")) el.hidden = !sens;
   const wet = !$("alRainRow").hidden && f.rain.checked;
   for (const el of document.querySelectorAll("#fAlert .alrain")) el.hidden = !wet;
-  const used = ["po_priority"].concat(sens ? ["pri_clearing", "pri_clouding"] : [], wet ? ["pri_rain"] : []);
+  const trk = !$("alTrackRow").hidden && f.track.checked;
+  for (const el of document.querySelectorAll("#fAlert .altrack")) el.hidden = !trk;
+  const used = ["po_priority"].concat(sens ? ["pri_clearing", "pri_clouding"] : [], wet ? ["pri_rain"] : [], trk ? ["pri_track"] : []);
   document.querySelector("#fAlert .alemerg").hidden = !used.some(k => f[k].value === "2");
 }
-for (const k of ["po_priority", "pri_clearing", "pri_clouding", "pri_rain", "sensor", "rain"]) $("fAlert").elements[k].addEventListener("change", alPriShow);
+for (const k of ["po_priority", "pri_clearing", "pri_clouding", "pri_rain", "pri_track", "sensor", "rain", "track"]) $("fAlert").elements[k].addEventListener("change", alPriShow);
 $("alTest").onclick = async () => {
   if (!(await alSave())) return;                // test what's on screen
   alMsgSet("Sending…", true);
