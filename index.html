@@ -488,6 +488,22 @@
       </details>
       </div>
       <div class="mgrp"><div class="mg">Board add-ons</div>
+      <details class="msec" data-k="scope" id="scopeSec">
+        <summary><span class="mt">Scope Sensor</span><span class="ms" id="sum_scope"></span></summary>
+        <div class="mb">
+          <div class="mbh"><button type="button" class="back" aria-label="Back to settings">‹ Settings</button><h4>Scope Sensor</h4><button type="button" class="x" aria-label="Close">×</button></div>
+        <div id="ssList"></div>
+        <button type="button" id="ssPair" title="Listen for 3 minutes for a Scope Sensor that isn't paired yet">Pair a Scope Sensor (3 min)</button>
+        <div id="ssSeen"></div>
+        <p class="hint">The Scope Sensor rides on the telescope and gives the Telescope motion card its readings,
+          over Wi-Fi or, when it can't reach the meter on Wi-Fi, Bluetooth. A new sensor (or one removed here)
+          waits to be paired: press Pair a Scope Sensor, power it up, and press Pair next to its name
+          (<b>SS-</b> and six letters and numbers, also printed on its USB serial port). It then sends only to this
+          meter, and this meter takes readings only from sensors paired here, signed with a key they share.
+          Meter id: <b id="ssMeter">–</b>.</p>
+        <div id="ssMsg"></div>
+        </div>
+      </details>
       <details class="msec" data-k="io" id="ioSetup" hidden>
         <summary><span class="mt">Dew heater and rain sensor</span><span class="ms" id="sum_io"></span></summary>
         <div class="mb">
@@ -518,9 +534,6 @@
   </span>
   <span id="svc" class="tag" title="Point ASCOM / NMEA clients here">–</span>
   <a href="/csv" title="Tonight's log">CSV log</a>
-  <div class="seg mode" role="group" aria-label="Where the meter is">
-    <button data-mode="station" aria-pressed="true" title="Fixed in place, looking straight up">Station</button><button data-mode="telescope" aria-pressed="false" title="Riding on a telescope: shows the Telescope motion card">Telescope</button>
-  </div>
   <div class="seg units" role="group" aria-label="Temperature units">
     <button data-u="F" aria-pressed="true">°F</button><button data-u="C" aria-pressed="false">°C</button>
   </div>
@@ -575,7 +588,7 @@
         <dt>Uncalibrated</dt><dd id="uncal">–</dd>
         <dt>Counts / samples</dt><dd id="cs">–</dd>
         <dt>Reading age</dt><dd id="sqmAge">–</dd>
-        <dt class="pt" hidden title="From the accelerometer: readings count as zenith readings when the meter points within 15° of straight up and isn't moving">Pointing</dt><dd class="pt" id="sqmPoint" hidden>–</dd>
+        <dt class="pt" hidden title="From the meter's own accelerometer: readings count as zenith readings when the meter points within 15° of straight up and isn't being moved; bumps and wind shake are noted">Meter</dt><dd class="pt" id="sqmPoint" hidden>–</dd>
       </dl>
     </div>
     <div class="card">
@@ -737,7 +750,7 @@
           <div id="mdMsg"></div>
         </div>
         <div class="row" style="margin-top:8px">
-          <button type="button" id="scFixOpen" title="Tell the meter where the telescope really points, if the view is wrong">Correct the pointing…</button>
+          <button type="button" id="scFixOpen" title="Tell the meter where the telescope really points, if the Scope Sensor's view is wrong">Correct the pointing…</button>
           <button type="button" id="scUndo" hidden title="Put back the pointing axis and azimuth alignment from before the last correction, Set zenith or Align">Undo last change</button>
         </div>
         <div class="fix" id="scFix" hidden>
@@ -758,7 +771,7 @@
           <p class="hint" id="fxDiff">Drag the dashed telescope in the view, or use the sliders.</p>
           <div class="row" style="margin-top:8px"><button type="button" class="primary" id="fxApply">Apply correction</button>
             <button type="button" id="fxCancel">Cancel</button></div>
-          <p class="hint">The telescope has to be still. Altitude is put right by tilting the meter's pointing axis
+          <p class="hint">The telescope has to be still. Altitude is put right by tilting the Scope Sensor's pointing axis
             (so it stays right at other altitudes); azimuth by the compass alignment. For an error of more than about
             10°, point straight up and use <i>Set zenith</i> instead. <i>Undo last change</i> puts it back.</p>
         </div>
@@ -771,7 +784,7 @@
         <dt>Azimuth</dt><dd id="scAz">–</dd>
         <dt title="From the altitude, the aligned azimuth, the location and the time: a rough guide">RA / Dec</dt><dd id="scRaDec">–</dd>
         <dt title="Spread of the acceleration over each second; the still level is three times the sensor's own noise">Vibration</dt><dd id="scVib">–</dd>
-        <dt title="From the gyro (LSM9DS1 or the SQM IMU board) or, without one, from the change in tilt">Turn rate</dt><dd id="scRate">–</dd>
+        <dt title="From the Scope Sensor's gyro (ICM-45686)">Turn rate</dt><dd id="scRate">–</dd>
         <dt title="Slow altitude change while still, from a straight-line fit over up to 15 minutes. Sidereal tracking moves the altitude by up to 15″ a second">Altitude drift</dt><dd id="scDrift">–</dd>
         <dt title="How long the vibration took to die away after slews and knocks">Settle time</dt><dd id="scSettle">–</dd>
         <dt title="After each slew or knock: how fast the telescope rings and how quickly the ringing dies away (the time it takes to fall to about a third), the median of the last 10">Ringing</dt><dd id="scRing">–</dd>
@@ -813,13 +826,13 @@
           <button class="primary">Align</button><button type="button" id="scAlignClear">Clear</button>
         </form>
         <div class="row"><button type="button" id="scCompassReset" class="danger">Forget the compass</button></div>
-        <p class="hint">On the daughter board the IMU module (LSM9DS1 or the SQM IMU board) lies flat, so the meter's view is the pointing axis. If the
-          meter rides on the telescope at an angle, or the accelerometer is a Qwiic board, point the telescope
-          straight up and press <i>Set zenith</i>. The compass learns itself while the telescope moves between
+        <p class="hint">The Scope Sensor in its shoe lies along the tube, but its exact angle depends on the dovetail
+          and the rings: point the telescope straight up and press <i>Set zenith</i> once, so altitude is measured
+          along the telescope's axis. The compass learns itself while the telescope moves between
           targets; then point at a known object (or read your mount's azimuth) and <i>Align</i> to turn magnetic
           azimuth into true azimuth. Steel in the mount bends the field, so treat azimuth as a few degrees rough.
-          Sky readings taken while the meter is aimed lower than 75° or moving are marked in the log and left out
-          of the night statistics.</p>
+          These readings are the telescope's only; the meter's own accelerometer just checks that the meter is level
+          and still (the Meter row on the sky card).</p>
         <div id="scMsg"></div>
       </details>
       <details id="scSafety"><summary>Safety zones and park check</summary>
@@ -1258,20 +1271,8 @@ function setUnit(u, save) {
   }
 }
 document.querySelectorAll(".seg.units button").forEach(b => b.onclick = () => setUnit(b.dataset.u, true));
-// station / telescope mode: the board stores it, so every device shows the same cards
-let MODE = "station", modePending = false;
-function setMode(m, save) {
-  if (m !== "station" && m !== "telescope") return;
-  MODE = m;
-  document.querySelectorAll(".seg.mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === MODE)));
-  if (MODE === "station") $("scopeCard").hidden = true;
-  else if (lastMotion) renderScope(lastMotion, lastPointing);
-  if (save) {
-    modePending = true;
-    api("/api/settings/mode", { mode: m }).catch(e => msg(e.message)).finally(() => modePending = false);
-  }
-}
-document.querySelectorAll(".seg.mode button").forEach(b => b.onclick = () => setMode(b.dataset.mode, true));
+// the Telescope card is the registered Scope Sensor's: shown once one is paired and reporting
+let SCOPE_REG = false;
 let lastMotion = null, lastPointing = null;
 let lastHist = null;
 
@@ -1618,10 +1619,7 @@ function evText(e) {                         // time | what | settled, in three 
 function renderScope(m, pt) {
   m = m || {};
   lastMotion = m; lastPointing = pt;
-  $("scopeCard").hidden = !m.available || MODE === "station";
-  const sp = $("sqmPoint"), showPt = !!pt;
-  for (const el of document.querySelectorAll(".pt")) el.hidden = !showPt;
-  if (pt) sp.textContent = pt.moving ? "moving: not a zenith reading" : pt.zenith ? `zenith (${pt.alt_deg.toFixed(0)}° up)` : `aimed ${pt.alt_deg.toFixed(0)}° up: not a zenith reading`;
+  $("scopeCard").hidden = !m.available || !SCOPE_REG;
   if (!m.available) return;
   const st = { still: "still", slewing: "slewing", settling: "settling", vibrating: "vibrating" };
   $("scopeTag").textContent = m.stale ? "no recent reading" : m.at_scope ? "at the telescope" : (st[m.state] || "–") + (m.tracking ? " · tracking" : "");
@@ -2310,7 +2308,7 @@ $("scUndo").onclick = async () => {
 // faster updates for the 3D view while the card is on screen
 let scopeBusy = false;
 async function scopePoll(force) {
-  if (scopeBusy || (!force && (document.hidden || MODE === "station" || !lastMotion || !lastMotion.available))) return;
+  if (scopeBusy || (!force && (document.hidden || !SCOPE_REG || !lastMotion || !lastMotion.available))) return;
   scopeBusy = true;
   try { renderScope(await api("/api/motion"), lastPointing); } catch (e) {} finally { scopeBusy = false; }
 }
@@ -2468,9 +2466,9 @@ async function refresh() {
   try {
     const d = await api("/api/current");
     if (d.temp_unit && d.temp_unit !== UNIT && !unitPending) { setUnit(d.temp_unit, false); return; }
-    if (d.mode && d.mode !== MODE && !modePending) setMode(d.mode, false);
     uiApply(d.ui);
     const s = d.sqm, t = d.tsl2591, e = d.environment;
+    renderScopeLink(d.scope_sensor); renderMeterMotion(d.meter_motion);
     lastCloud = d.cloud;
     const live = t.available && !t.stale;
     $("dot").className = "dot " + (live ? "ok" : "stale");
@@ -4145,6 +4143,69 @@ $("fPhd").onsubmit = async ev => {
 // ---------------------------------------------------------------- people nearby (Bluetooth, ☰ menu)
 let nearFilled = false;
 const NEARW = { you: "you", someone: "someone", none: "no phone nearby" };
+function renderMeterMotion(mm) {
+  const sp = $("sqmPoint");
+  mm = mm || {};
+  const pt = mm.pointing;
+  const show = !!pt || !!mm.available;
+  for (const el of document.querySelectorAll(".pt")) el.hidden = !show;
+  if (!show) return;
+  let t = !pt ? "no recent reading" : pt.moving ? "being moved: not a zenith reading"
+    : pt.zenith ? `level (${(90 - pt.alt_deg).toFixed(0)}° from straight up)` : `tilted ${(90 - pt.alt_deg).toFixed(0)}°: not a zenith reading`;
+  if (mm.available && !mm.stale) {
+    if (mm.state === "shaking") t += " · shaking (wind?)";
+    if (mm.last_bump_t) {
+      const ago = Math.max(0, Date.now() / 1000 - mm.last_bump_t);
+      t += ` · bumped ${ago < 90 ? "just now" : Math.round(ago / 60) + " min ago"}`;
+    }
+  }
+  sp.textContent = t;
+}
+
+let ssBusy = false;
+function renderScopeLink(ss) {
+  ss = ss || { sensors: [], pairing: { open: false, seen: [] } };
+  const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  SCOPE_REG = ss.sensors.length > 0;
+  if (!SCOPE_REG) $("scopeCard").hidden = true;
+  $("ssMeter").textContent = ss.meter || "–";
+  const lk = { wifi: "Wi-Fi", ble: "Bluetooth" };
+  if (!ssBusy) $("ssList").innerHTML = ss.sensors.length ? ss.sensors.map(s =>
+      `<div class="kvrow" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px">` +
+      `<b>${esc(s.name)}</b>${s.name !== s.id ? ` <span class="hint" style="margin:0">${esc(s.id)}</span>` : ""}` +
+      `<span class="tag ${s.online ? "good" : "warn"}">${s.online ? "on " + (lk[s.link] || s.link) : s.age_s != null ? "offline " + fmtAge(s.age_s) : "not heard yet"}</span>` +
+      `${s.fw ? `<span class="hint" style="margin:0">${esc(s.fw)}</span>` : ""}` +
+      `<button type="button" data-ss-rename="${esc(s.id)}">Rename</button><button type="button" data-ss-remove="${esc(s.id)}">Remove</button></div>`).join("")
+    : `<p class="hint" style="margin-top:0">No Scope Sensor paired yet.</p>`;
+  const p = ss.pairing || {};
+  $("ssPair").textContent = p.open ? `Listening… (${p.left_s} s, press to stop)` : "Pair a Scope Sensor (3 min)";
+  $("ssSeen").innerHTML = !p.open ? "" : (p.seen || []).length ? `<p class="hint" style="margin:6px 0 4px">Heard:</p>` + p.seen.map(s =>
+      `<div style="display:flex;gap:8px;align-items:center;margin:0 0 4px"><b>${esc(s.id)}</b>` +
+      `<span class="hint" style="margin:0">${(s.links || []).map(l => lk[l] || l).join(" + ")}${s.fw ? " · " + esc(s.fw) : ""}</span>` +
+      ((p.chosen || []).includes(s.id) ? `<span class="tag">pairing…</span>` : `<button type="button" class="primary" data-ss-pair="${esc(s.id)}">Pair</button>`) + `</div>`).join("")
+    : `<p class="hint" style="margin:6px 0 0">Listening for an unpaired sensor… power it up now.</p>`;
+  const on = ss.sensors.find(s => s.online);
+  menuSum("scope", on ? "on " + (lk[on.link] || on.link) : ss.sensors.length ? "offline" : p.open ? "pairing" : "none");
+}
+function fmtAge(s) { return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; }
+async function ssAct(path, body, ok) {
+  const m = $("ssMsg");
+  try { ssBusy = false; renderScopeLink(await api(path, body)); if (ok) { m.textContent = ok; m.className = "ok"; } else m.textContent = ""; }
+  catch (e) { m.textContent = e.message; m.className = "err"; }
+}
+$("ssPair").onclick = () => ssAct("/api/scope/pair", $("ssPair").textContent.startsWith("Listening") ? { stop: true } : { start: true });
+$("scopeSec").addEventListener("click", ev => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.dataset.ssPair) ssAct("/api/scope/pair", { choose: b.dataset.ssPair }, `Pairing ${b.dataset.ssPair}: it takes the key on its next hello (a few seconds).`);
+  if (b.dataset.ssRemove && confirm(`Remove ${b.dataset.ssRemove}? It forgets this meter the next time it reports, and waits to be paired again.`))
+    ssAct("/api/scope/remove", { id: b.dataset.ssRemove }, "Removed.");
+  if (b.dataset.ssRename) {
+    const n = prompt("Name for this Scope Sensor", "");
+    if (n != null) ssAct("/api/scope/rename", { id: b.dataset.ssRename, name: n }, "Renamed.");
+  }
+});
+
 function renderNear(n) {
   n = n || {};
   const f = $("fNear");
